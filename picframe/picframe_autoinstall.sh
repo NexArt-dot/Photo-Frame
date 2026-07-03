@@ -9,16 +9,16 @@
 #   1. Flash Raspberry Pi OS Lite 64-bit with Raspberry Pi Imager.
 #      In Imager "OS Customisation" set:
 #        - hostname : photo-pi
-#        - username : pi   (password: pi)
+#        - username : your login user (default examples use pi)
 #        - WiFi credentials (optional - can use LAN only and configure WiFi later via admin portal)
 #        - Enable SSH
 #
 #   2. Clone repository on the Pi:
-#        cd /home/pi
+#        cd ~
 #        git clone https://github.com/NexArt-dot/Photo-Frame.git
 #
 #   3. Run once as root from the repo:
-#        cd /home/pi/Photo-Frame/picframe
+#        cd ~/Photo-Frame/picframe
 #        sudo bash picframe_autoinstall.sh
 #
 #      Optional: override source repository/branch during install:
@@ -39,28 +39,35 @@
 # WHAT IT DOES:
 #   Phase 0  - Update Raspberry Pi OS                           (reboot)
 #   Phase 1  - Install system packages, Samba, verify deps      (reboot)
-#   Phase 2  - Install picframe (editable) from /home/pi/picframe/, verify (reboot)
+#   Phase 2  - Install picframe (editable) from <USER_HOME>/picframe/, verify (reboot)
 #   Phase 3  - Configure autostart                              (reboot -> picframe runs)
 #
 # RESULT:
-#   - Picframe installed in /home/pi/picframe/
+#   - Picframe installed in <USER_HOME>/picframe/
 #   - Starts automatically on boot via labwc autostart
-#   - Samba share \\PHOTO-PI\picframe  (user: pi, pass: pi)
-#   - Pictures folder: /home/pi/picframe/Pictures/
+#   - Samba share \\PHOTO-PI\picframe  (user: <PICFRAME_USER>, pass: <PICFRAME_SAMBA_PASSWORD>)
+#   - Pictures folder: <USER_HOME>/picframe/Pictures/
 # =============================================================================
 
-INSTALL_DIR="/home/pi/picframe"
+# User selection for systems where login username is not "pi"
+PICFRAME_USER="${PICFRAME_USER:-${SUDO_USER:-pi}}"
+PICFRAME_HOME="$(getent passwd "$PICFRAME_USER" | cut -d: -f6)"
+[ -z "$PICFRAME_HOME" ] && { echo "FATAL: User '$PICFRAME_USER' not found. Set PICFRAME_USER correctly."; exit 1; }
+PICFRAME_GROUP="$(id -gn "$PICFRAME_USER" 2>/dev/null || echo "$PICFRAME_USER")"
+PICFRAME_SAMBA_PASSWORD="${PICFRAME_SAMBA_PASSWORD:-$PICFRAME_USER}"
+
+INSTALL_DIR="$PICFRAME_HOME/picframe"
 VENV_DIR="$INSTALL_DIR/venv_picframe"
-LOG_FILE="/home/pi/picframe_autoinstall.log"
-STATE_FILE="/home/pi/.picframe_install_state"
+LOG_FILE="$PICFRAME_HOME/picframe_autoinstall.log"
+STATE_FILE="$PICFRAME_HOME/.picframe_install_state"
 SERVICE_NAME="picframe_autoinstall"
 DEFAULT_GITHUB_REPO="https://github.com/NexArt-dot/Photo-Frame.git"
 DEFAULT_GITHUB_BRANCH="main"
 # Script must live here to survive reboots
-SCRIPT_PATH="/home/pi/picframe_autoinstall.sh"
+SCRIPT_PATH="$PICFRAME_HOME/picframe_autoinstall.sh"
 # Source tree layout expected on Pi:
-#   /home/pi/picframe/pyproject.toml   <- package definition
-#   /home/pi/picframe/src/             <- Python source files
+#   <USER_HOME>/picframe/pyproject.toml   <- package definition
+#   <USER_HOME>/picframe/src/             <- Python source files
 
 # =============================================================================
 # Helper functions
@@ -203,7 +210,7 @@ verify_venv() {
     [ -f "$VENV_DIR/bin/python3" ] || die "venv missing python3 binary: $VENV_DIR/bin/python3"
     [ -f "$VENV_DIR/bin/pip"     ] || die "venv missing pip binary: $VENV_DIR/bin/pip"
     local py_ver
-    py_ver=$(su - pi -c "'$VENV_DIR/bin/python3' --version" 2>&1)
+    py_ver=$(su - "$PICFRAME_USER" -c "'$VENV_DIR/bin/python3' --version" 2>&1)
     log "  OK: $py_ver"
     log "--- Virtual environment verified OK ---"
 }
@@ -215,7 +222,7 @@ verify_picframe() {
     [ -f "$VENV_DIR/bin/picframe" ] || die "picframe binary not found: $VENV_DIR/bin/picframe
 Check $LOG_FILE - pip install may have failed."
     local ver
-    ver=$(su - pi -c "'$VENV_DIR/bin/picframe' -v 2>&1" | head -1)
+    ver=$(su - "$PICFRAME_USER" -c "'$VENV_DIR/bin/picframe' -v 2>&1" | head -1)
     log "  OK: $ver"
     log "--- Picframe installation verified OK ---"
 }
@@ -235,7 +242,7 @@ verify_data_files() {
         if [ -d "$INSTALL_DIR/src/data" ]; then
             mkdir -p "$data_dir"
             cp -r "$INSTALL_DIR/src/data/." "$data_dir/"
-            chown -R pi:pi "$INSTALL_DIR/picframe_data"
+            chown -R "$PICFRAME_USER:$PICFRAME_GROUP" "$INSTALL_DIR/picframe_data"
             log "  Data files copied from source."
         else
             die "Data files missing and $INSTALL_DIR/src/data not found.
@@ -253,7 +260,7 @@ Make sure src/ contents were copied to $INSTALL_DIR/ before running this script.
         if [ -d "$INSTALL_DIR/src/config" ]; then
             mkdir -p "$cfg_dir"
             cp -r "$INSTALL_DIR/src/config/." "$cfg_dir/"
-            chown -R pi:pi "$INSTALL_DIR/picframe_data"
+            chown -R "$PICFRAME_USER:$PICFRAME_GROUP" "$INSTALL_DIR/picframe_data"
         fi
         local example="$cfg_dir/configuration_example.yaml"
         if [ -f "$example" ] && [ ! -f "$cfg_dir/configuration.yaml" ]; then
@@ -261,7 +268,7 @@ Make sure src/ contents were copied to $INSTALL_DIR/ before running this script.
                  s|~/picframe/Pictures|$INSTALL_DIR/Pictures|g; \
                  s|en_US.utf8|en_US.UTF-8|g" \
                 "$example" > "$cfg_dir/configuration.yaml"
-            chown pi:pi "$cfg_dir/configuration.yaml"
+            chown "$PICFRAME_USER:$PICFRAME_GROUP" "$cfg_dir/configuration.yaml"
             log "  configuration.yaml generated from example."
         fi
     fi
@@ -290,7 +297,7 @@ tune_low_memory_config() {
     sed -i 's/^\([[:space:]]*update_interval:[[:space:]]*\).*/\1900.0/' "$cfg"
     sed -i 's/^\([[:space:]]*follow_links:[[:space:]]*\).*/\1false/' "$cfg"
     sed -i 's/^\([[:space:]]*log_level:[[:space:]]*\).*/\1WARNING/' "$cfg"
-    chown pi:pi "$cfg" 2>/dev/null || true
+    chown "$PICFRAME_USER:$PICFRAME_GROUP" "$cfg" 2>/dev/null || true
     log "Low-memory defaults applied."
 }
 
@@ -315,9 +322,9 @@ ensure_swapfile() {
 
 [ "$(id -u)" -ne 0 ] && die "This script must be run as root: sudo bash $0"
 
-# Ensure /home/pi exists
-mkdir -p /home/pi
-chown pi:pi /home/pi
+# Ensure target user home exists
+mkdir -p "$PICFRAME_HOME"
+chown "$PICFRAME_USER:$PICFRAME_GROUP" "$PICFRAME_HOME"
 
 # Copy script to stable location if invoked from elsewhere
 REAL_PATH="$(realpath "$0" 2>/dev/null || echo "$0")"
@@ -327,9 +334,9 @@ if [ "$REAL_PATH" != "$SCRIPT_PATH" ]; then
     log "Script copied to $SCRIPT_PATH (required for reboot persistence)."
 fi
 
-# Ensure log file is writable by pi
+# Ensure log file is writable by target user
 touch "$LOG_FILE"
-chown pi:pi "$LOG_FILE" 2>/dev/null || true
+chown "$PICFRAME_USER:$PICFRAME_GROUP" "$LOG_FILE" 2>/dev/null || true
 
 CURRENT_STATE=$(get_state)
 log "============================================================"
@@ -385,22 +392,22 @@ if [ "$CURRENT_STATE" -eq 1 ]; then
     log "Installing Samba..."
     apt_install samba samba-common-bin
 
-    # Add pi to audio group
-    usermod -a -G audio pi
-    log "pi added to audio group."
+    # Add target user to audio group
+    usermod -a -G audio "$PICFRAME_USER"
+    log "$PICFRAME_USER added to audio group."
 
     # ---- Configure sudoers for mount without password ----
     log "Configuring sudoers for picframe (mount/umount)..."
-    cat > /etc/sudoers.d/picframe-mount <<'SUDOEOF'
-# Allow picframe (pi) to mount/umount network shares without password
-pi ALL=(ALL) NOPASSWD: /bin/mount, /bin/umount, /usr/bin/mount, /usr/bin/umount
+    cat > /etc/sudoers.d/picframe-mount <<SUDOEOF
+# Allow picframe user to mount/umount network shares without password
+$PICFRAME_USER ALL=(ALL) NOPASSWD: /bin/mount, /bin/umount, /usr/bin/mount, /usr/bin/umount
 SUDOEOF
     chmod 0440 /etc/sudoers.d/picframe-mount
     log "sudoers for mount configured."
 
     # ---- Configure Samba ----
     log "Configuring Samba..."
-    cat > /etc/samba/smb.conf <<'SMBCONF'
+    cat > /etc/samba/smb.conf <<SMBCONF
 [global]
    netbios name = PHOTO-PI
    server string = Raspberry Pi Photo Frame
@@ -415,20 +422,20 @@ SUDOEOF
 
 [picframe]
    comment = Picframe Photos & Config
-   path = /home/pi/picframe
+   path = $INSTALL_DIR
    browseable = yes
    read only = no
    create mask = 0664
    directory mask = 0775
-   valid users = pi
+   valid users = $PICFRAME_USER
 SMBCONF
 
-    # Create Samba user (password: pi)
-    if ! pdbedit -L 2>/dev/null | grep -q "^pi:"; then
-        (echo "pi"; echo "pi") | smbpasswd -s -a pi
-        log "Samba user 'pi' created (password: pi)."
+    # Create Samba user for target user
+    if ! pdbedit -L 2>/dev/null | grep -q "^${PICFRAME_USER}:"; then
+        (echo "$PICFRAME_SAMBA_PASSWORD"; echo "$PICFRAME_SAMBA_PASSWORD") | smbpasswd -s -a "$PICFRAME_USER"
+        log "Samba user '$PICFRAME_USER' created."
     else
-        log "Samba user 'pi' already exists."
+        log "Samba user '$PICFRAME_USER' already exists."
     fi
 
     systemctl enable smbd nmbd
@@ -517,7 +524,7 @@ Expected one of:
         fi
 
         rm -rf "$clone_dir"
-        chown -R pi:pi "$INSTALL_DIR"
+        chown -R "$PICFRAME_USER:$PICFRAME_GROUP" "$INSTALL_DIR"
         log "GitHub source prepared at $INSTALL_DIR"
     fi
 
@@ -559,7 +566,7 @@ packages = ["picframe"]
 [tool.setuptools.package-dir]
 "picframe" = "src"
 PYPROJECTEOF
-            chown pi:pi "$INSTALL_DIR/pyproject.toml"
+            chown "$PICFRAME_USER:$PICFRAME_GROUP" "$INSTALL_DIR/pyproject.toml"
             log "pyproject.toml generated OK."
         else
                         die "Picframe source not found at $INSTALL_DIR (pyproject.toml and src/ missing).
@@ -574,13 +581,13 @@ Run from repository checkout or set GITHUB_REPO/GITHUB_BRANCH and re-run install
     log "Creating user-data directories..."
     mkdir -p "$INSTALL_DIR/Pictures"
     mkdir -p "$INSTALL_DIR/picframe_logs"
-    mkdir -p /home/pi/mnt
-    chown -R pi:pi "$INSTALL_DIR"
-    chown pi:pi /home/pi/mnt
+    mkdir -p "$PICFRAME_HOME/mnt"
+    chown -R "$PICFRAME_USER:$PICFRAME_GROUP" "$INSTALL_DIR"
+    chown "$PICFRAME_USER:$PICFRAME_GROUP" "$PICFRAME_HOME/mnt"
 
     # Create Python virtual environment
     log "Creating Python virtual environment at $VENV_DIR ..."
-    su - pi -c "python3 -m venv '$VENV_DIR'" 2>&1 | tee -a "$LOG_FILE" \
+    su - "$PICFRAME_USER" -c "python3 -m venv '$VENV_DIR'" 2>&1 | tee -a "$LOG_FILE" \
         || die "Failed to create virtual environment."
 
     # Verify venv was created correctly
@@ -588,12 +595,12 @@ Run from repository checkout or set GITHUB_REPO/GITHUB_BRANCH and re-run install
 
     # Upgrade pip
     log "Upgrading pip..."
-    su - pi -c "'$VENV_DIR/bin/pip' install --upgrade pip" 2>&1 | tee -a "$LOG_FILE"
+    su - "$PICFRAME_USER" -c "'$VENV_DIR/bin/pip' install --upgrade pip" 2>&1 | tee -a "$LOG_FILE"
 
     # Install picframe as editable package - PyPI dependencies go into venv,
     # picframe code stays in $INSTALL_DIR (no copy into site-packages)
     log "Installing picframe (editable) from $INSTALL_DIR ..."
-    su - pi -c "'$VENV_DIR/bin/pip' install -e '$INSTALL_DIR'" 2>&1 | tee -a "$LOG_FILE" \
+    su - "$PICFRAME_USER" -c "'$VENV_DIR/bin/pip' install -e '$INSTALL_DIR'" 2>&1 | tee -a "$LOG_FILE" \
         || die "pip install -e failed.
 Check $LOG_FILE for details. Common causes:
   - Missing system libraries (re-run from state 1 by deleting $STATE_FILE and setting it to 1)
@@ -615,7 +622,7 @@ Check $LOG_FILE for details. Common causes:
     # Initialize shares.json (network shares configuration for admin portal)
     if [ ! -f "$INSTALL_DIR/picframe_data/config/shares.json" ]; then
         echo '[]' > "$INSTALL_DIR/picframe_data/config/shares.json"
-        chown pi:pi "$INSTALL_DIR/picframe_data/config/shares.json"
+        chown "$PICFRAME_USER:$PICFRAME_GROUP" "$INSTALL_DIR/picframe_data/config/shares.json"
         log "shares.json initialized as empty list."
     fi
 
@@ -626,7 +633,7 @@ Check $LOG_FILE for details. Common causes:
     tune_low_memory_config
 
     # Fix all ownership
-    chown -R pi:pi "$INSTALL_DIR"
+    chown -R "$PICFRAME_USER:$PICFRAME_GROUP" "$INSTALL_DIR"
 
     reboot_to_state 3 "Picframe installed - rebooting before autostart setup"
 fi
@@ -640,30 +647,30 @@ if [ "$CURRENT_STATE" -eq 3 ]; then
     # ---- Create picframe start script (with auto-remount of network shares) ----
     log "Creating start script..."
     mkdir -p "$INSTALL_DIR"
-    cat > "$INSTALL_DIR/start_picframe_service.sh" <<'STARTSCRIPT'
+    cat > "$INSTALL_DIR/start_picframe_service.sh" <<STARTSCRIPT
 #!/bin/bash
 # Picframe start script - called by labwc autostart
 # Waits for Wayland socket, re-mounts configured network shares, then starts picframe.
 
-LOG_DIR="/home/pi/picframe/picframe_logs"
+LOG_DIR="$INSTALL_DIR/picframe_logs"
 mkdir -p "$LOG_DIR"
-LOG_FILE="$LOG_DIR/picframe_$(date +%Y%m%d_%H%M%S).log"
+LOG_FILE="\$LOG_DIR/picframe_\$(date +%Y%m%d_%H%M%S).log"
 
-export HOME=/home/pi
+export HOME="$PICFRAME_HOME"
 # Do NOT override XDG_RUNTIME_DIR - labwc sets it correctly
-export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-0}"
+export WAYLAND_DISPLAY="\${WAYLAND_DISPLAY:-wayland-0}"
 
 # Wait for Wayland socket to be ready (up to 30 s)
-SOCKET_PATH="${XDG_RUNTIME_DIR}/${WAYLAND_DISPLAY}"
+SOCKET_PATH="\${XDG_RUNTIME_DIR}/\${WAYLAND_DISPLAY}"
 for i in $(seq 1 30); do
-    [ -S "$SOCKET_PATH" ] && break
+    [ -S "\$SOCKET_PATH" ] && break
     sleep 1
 done
 
 # Re-mount configured network shares (skips already-mounted ones)
-SHARES_FILE="/home/pi/picframe/picframe_data/config/shares.json"
-if [ -f "$SHARES_FILE" ]; then
-    /home/pi/picframe/venv_picframe/bin/python3 - "$SHARES_FILE" >> "$LOG_FILE" 2>&1 <<'PYEOF'
+SHARES_FILE="$INSTALL_DIR/picframe_data/config/shares.json"
+if [ -f "\$SHARES_FILE" ]; then
+    "$VENV_DIR/bin/python3" - "\$SHARES_FILE" >> "\$LOG_FILE" 2>&1 <<'PYEOF'
 import json, subprocess, os, tempfile, sys
 shares_file = sys.argv[1]
 try:
@@ -712,36 +719,36 @@ if command -v pulseaudio >/dev/null 2>&1; then
 fi
 
 # Refresh no_pictures.jpg with current system info (IP, hostname, model, RAM)
-GENNOPIC="/home/pi/picframe/src/gen_nopic.py"
+GENNOPIC="$INSTALL_DIR/src/gen_nopic.py"
 if [ -f "$GENNOPIC" ]; then
-    /home/pi/picframe/venv_picframe/bin/python3 "$GENNOPIC" >> "$LOG_FILE" 2>&1 || true
+    "$VENV_DIR/bin/python3" "$GENNOPIC" >> "\$LOG_FILE" 2>&1 || true
 fi
 
 # Activate venv and start picframe
-source /home/pi/picframe/venv_picframe/bin/activate
-CONFIG="/home/pi/picframe/picframe_data/config/configuration.yaml"
+source "$VENV_DIR/bin/activate"
+CONFIG="$INSTALL_DIR/picframe_data/config/configuration.yaml"
 if [ -f "$CONFIG" ]; then
-    exec picframe "$CONFIG" >> "$LOG_FILE" 2>&1
+    exec picframe "$CONFIG" >> "\$LOG_FILE" 2>&1
 else
-    exec picframe >> "$LOG_FILE" 2>&1
+    exec picframe >> "\$LOG_FILE" 2>&1
 fi
 STARTSCRIPT
 
     chmod +x "$INSTALL_DIR/start_picframe_service.sh"
-    chown pi:pi "$INSTALL_DIR/start_picframe_service.sh"
+    chown "$PICFRAME_USER:$PICFRAME_GROUP" "$INSTALL_DIR/start_picframe_service.sh"
     log "Start script created: $INSTALL_DIR/start_picframe_service.sh"
 
     # ---- Create systemd user service for picframe (enables Restart=on-failure) ----
     log "Creating systemd user service..."
-    mkdir -p /home/pi/.config/systemd/user/default.target.wants
-    cat > /home/pi/.config/systemd/user/picframe.service <<'USERSVCEOF'
+    mkdir -p "$PICFRAME_HOME/.config/systemd/user/default.target.wants"
+    cat > "$PICFRAME_HOME/.config/systemd/user/picframe.service" <<USERSVCEOF
 [Unit]
 Description=PicFrame digital photo frame
 After=graphical-session.target
 
 [Service]
 Type=simple
-ExecStart=/home/pi/picframe/start_picframe_service.sh
+ExecStart=$INSTALL_DIR/start_picframe_service.sh
 Restart=on-failure
 RestartSec=5
 StandardOutput=journal
@@ -751,9 +758,9 @@ StandardError=journal
 WantedBy=default.target
 USERSVCEOF
     # Create enable symlink manually (systemctl --user not available during install as root)
-    ln -sf /home/pi/.config/systemd/user/picframe.service \
-        /home/pi/.config/systemd/user/default.target.wants/picframe.service
-    chown -R pi:pi /home/pi/.config/systemd
+    ln -sf "$PICFRAME_HOME/.config/systemd/user/picframe.service" \
+        "$PICFRAME_HOME/.config/systemd/user/default.target.wants/picframe.service"
+    chown -R "$PICFRAME_USER:$PICFRAME_GROUP" "$PICFRAME_HOME/.config/systemd"
     log "Systemd user service created and enabled."
 
     # ---- Save original no_pictures image as base template for dynamic generation ----
@@ -761,7 +768,7 @@ USERSVCEOF
     NOPIC_BASE="$INSTALL_DIR/picframe_data/data/no_pictures_base.jpg"
     if [ -f "$NOPIC_SRC" ] && [ ! -f "$NOPIC_BASE" ]; then
         cp "$NOPIC_SRC" "$NOPIC_BASE"
-        chown pi:pi "$NOPIC_BASE"
+        chown "$PICFRAME_USER:$PICFRAME_GROUP" "$NOPIC_BASE"
         log "no_pictures_base.jpg saved as template."
     fi
 
@@ -775,22 +782,22 @@ Verify repository content and rerun installer (or set GITHUB_REPO/GITHUB_BRANCH)
 
     # Pre-generate no_pictures.jpg immediately (IP may not be final, but better than blank)
     log "Pre-generating no_pictures.jpg with system info..."
-    su - pi -c "'$VENV_DIR/bin/python3' '$INSTALL_DIR/src/gen_nopic.py'" 2>&1 | tee -a "$LOG_FILE" || \
+    su - "$PICFRAME_USER" -c "'$VENV_DIR/bin/python3' '$INSTALL_DIR/src/gen_nopic.py'" 2>&1 | tee -a "$LOG_FILE" || \
         log "gen_nopic.py pre-generation failed (non-critical; will retry on first start)."
 
     # ---- Configure labwc autostart ----
     log "Configuring labwc autostart..."
-    su - pi -c "mkdir -p /home/pi/.config/labwc"
+    su - "$PICFRAME_USER" -c "mkdir -p '$PICFRAME_HOME/.config/labwc'"
 
-    cat > /home/pi/.config/labwc/autostart <<'LABWCAUTO'
+    cat > "$PICFRAME_HOME/.config/labwc/autostart" <<'LABWCAUTO'
 systemctl --user import-environment WAYLAND_DISPLAY XDG_RUNTIME_DIR DISPLAY DBUS_SESSION_BUS_ADDRESS
 systemctl --user start picframe
 LABWCAUTO
-    chown pi:pi /home/pi/.config/labwc/autostart
+    chown "$PICFRAME_USER:$PICFRAME_GROUP" "$PICFRAME_HOME/.config/labwc/autostart"
 
     # labwc rc.xml – disable window decorations for full-screen kiosk
     # F12 opens foot terminal (emergency access: WiFi config via nmtui, debugging)
-    cat > /home/pi/.config/labwc/rc.xml <<'RCXML'
+    cat > "$PICFRAME_HOME/.config/labwc/rc.xml" <<'RCXML'
 <?xml version="1.0" encoding="UTF-8"?>
 <labwc_config>
   <windowRules>
@@ -805,11 +812,11 @@ LABWCAUTO
   </keyboard>
 </labwc_config>
 RCXML
-    chown pi:pi /home/pi/.config/labwc/rc.xml
+    chown "$PICFRAME_USER:$PICFRAME_GROUP" "$PICFRAME_HOME/.config/labwc/rc.xml"
     log "labwc configured."
 
     # ---- Launch labwc from .bash_profile on console login ----
-    BASH_PROFILE="/home/pi/.bash_profile"
+    BASH_PROFILE="$PICFRAME_HOME/.bash_profile"
     if ! grep -q "labwc" "$BASH_PROFILE" 2>/dev/null; then
         cat >> "$BASH_PROFILE" <<'BPEOF'
 
@@ -819,18 +826,18 @@ if [ -z "$WAYLAND_DISPLAY" ] && [ -z "$DISPLAY" ] && [ "$(tty)" = "/dev/tty1" ] 
     exec labwc
 fi
 BPEOF
-        chown pi:pi "$BASH_PROFILE"
+        chown "$PICFRAME_USER:$PICFRAME_GROUP" "$BASH_PROFILE"
         log "labwc start added to $BASH_PROFILE"
     else
         log ".bash_profile already contains labwc entry."
     fi
 
     # Enable linger so XDG_RUNTIME_DIR is available even before user login
-    loginctl enable-linger pi 2>/dev/null || log "WARNING: loginctl enable-linger failed (non-critical)."
+    loginctl enable-linger "$PICFRAME_USER" 2>/dev/null || log "WARNING: loginctl enable-linger failed (non-critical)."
 
     # Fix all ownership
-    chown -R pi:pi "$INSTALL_DIR"
-    chown -R pi:pi /home/pi/.config
+    chown -R "$PICFRAME_USER:$PICFRAME_GROUP" "$INSTALL_DIR"
+    chown -R "$PICFRAME_USER:$PICFRAME_GROUP" "$PICFRAME_HOME/.config"
 
     # ---- Remove install service and state file ----
     remove_resume_service
@@ -844,7 +851,7 @@ BPEOF
     log " Config file     : $INSTALL_DIR/picframe_data/config/configuration.yaml"
     log " Log files       : $INSTALL_DIR/picframe_logs/"
     log " Samba share     : \\\\PHOTO-PI\\picframe"
-    log "                   user: pi   password: pi"
+    log "                   user: $PICFRAME_USER   password: $PICFRAME_SAMBA_PASSWORD"
     log " Start script    : $INSTALL_DIR/start_picframe_service.sh"
     log "============================================================"
     log " On next boot picframe will start automatically."

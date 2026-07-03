@@ -7,28 +7,34 @@ This document is a quick reference for installing and operating Picframe on Rasp
 ## Recommended Installation Flow
 
 ```bash
-ssh pi@photo-pi.local
-cd /home/pi
+ssh <USER>@photo-pi.local
+cd ~
 git clone https://github.com/NexArt-dot/Photo-Frame.git
-cd /home/pi/Photo-Frame/picframe
+cd ~/Photo-Frame/picframe
 chmod +x picframe_autoinstall.sh
 sudo bash picframe_autoinstall.sh
 ```
 
 The installer resumes automatically after each reboot until all states are complete.
 
-In STATE 2, if /home/pi/picframe does not contain a valid source tree, the installer clones from GitHub automatically.
+In STATE 2, if the target home/picframe directory does not contain a valid source tree, the installer clones from GitHub automatically.
 
 ## Source Override (Optional)
 
 ```bash
-cd /home/pi/Photo-Frame/picframe
+cd ~/Photo-Frame/picframe
 sudo GITHUB_REPO="https://github.com/NexArt-dot/Photo-Frame.git" \
 	GITHUB_BRANCH="main" \
 	bash picframe_autoinstall.sh
 ```
 
 This is useful when validating changes from another branch or fork.
+
+Optional explicit user and Samba password override:
+
+```bash
+sudo PICFRAME_USER="<USER>" PICFRAME_SAMBA_PASSWORD="<SMB_PASSWORD>" bash picframe_autoinstall.sh
+```
 
 ## Installer States
 

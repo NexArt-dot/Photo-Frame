@@ -7,54 +7,74 @@ Repository: https://github.com/NexArt-dot/Photo-Frame
 - Raspberry Pi 4 or 5
 - Fresh Raspberry Pi OS Lite (Bookworm, 64-bit)
 - SSH enabled in Raspberry Pi Imager
-- User configured as pi (password pi) or your own user with sudo rights
+- A login user with sudo rights (pi or custom username)
 - Network access from Pi to GitHub
 
 ## 1. Connect to the Pi
 
 ```bash
-ssh pi@photo-pi.local
+ssh <USER>@photo-pi.local
 ```
 
 If mDNS is not available, use the IP address:
 
 ```bash
-ssh pi@<PI_IP>
+ssh <USER>@<PI_IP>
 ```
 
 ## 2. Clone the repository from GitHub
 
 ```bash
-cd /home/pi
+cd ~
 git clone https://github.com/NexArt-dot/Photo-Frame.git
 ```
 
 For a specific branch:
 
 ```bash
-cd /home/pi
+cd ~
 git clone --branch <BRANCH_NAME> https://github.com/NexArt-dot/Photo-Frame.git
 ```
 
 ## 3. Run the autoinstaller
 
 ```bash
-cd /home/pi/Photo-Frame/picframe
+cd ~/Photo-Frame/picframe
 chmod +x picframe_autoinstall.sh
 sudo bash picframe_autoinstall.sh
 ```
 
 The installer is state-based and resumes automatically after reboot.
 
-If the local source tree in /home/pi/picframe is missing or incomplete, STATE 2 automatically clones from GitHub.
+If the local source tree in your home directory is missing or incomplete, STATE 2 automatically clones from GitHub.
 
 ## 3a. Override source repository or branch (optional)
 
 ```bash
-cd /home/pi/Photo-Frame/picframe
+cd ~/Photo-Frame/picframe
 sudo GITHUB_REPO="https://github.com/NexArt-dot/Photo-Frame.git" \
 	GITHUB_BRANCH="main" \
 	bash picframe_autoinstall.sh
+## 3b. Explicit user override (optional)
+
+If the installer is launched by root directly (without sudo context), set the target account explicitly:
+
+```bash
+cd ~/Photo-Frame/picframe
+sudo PICFRAME_USER="<USER>" bash picframe_autoinstall.sh
+```
+
+You can also set Samba password explicitly:
+
+```bash
+sudo PICFRAME_USER="<USER>" PICFRAME_SAMBA_PASSWORD="<SMB_PASSWORD>" bash picframe_autoinstall.sh
+```
+
+Default behavior:
+
+- PICFRAME_USER defaults to SUDO_USER
+- PICFRAME_SAMBA_PASSWORD defaults to PICFRAME_USER
+
 ```
 
 Use this mode for testing custom forks or non-default branches.
