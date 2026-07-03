@@ -18,7 +18,7 @@ authors = [
 maintainers = [
   { name = "Marek Svoboda" },
 ]
-readme = "README.md"
+readme = {text = "See root README.md in the repository: https://github.com/NexArt-dot/Photo-Frame", content-type = "text/markdown"}
 license = {text = "MIT"}
 requires-python = ">=3.7"
 classifiers=[
