@@ -2,7 +2,7 @@
 # =============================================================================
 # Picframe Auto-Installer for Raspberry Pi OS Bookworm (Wayland / labwc)
 # Single script - handles ALL steps and reboots automatically
-# Installs picframe from LOCAL SOURCE - no PyPI, no GitHub
+# Installs picframe from GitHub (default) or an already-present local source tree
 # =============================================================================
 #
 # USAGE:
@@ -13,29 +13,18 @@
 #        - WiFi credentials (optional - can use LAN only and configure WiFi later via admin portal)
 #        - Enable SSH
 #
-#   2. Copy the project folder and this script to the Pi:
-#      First create the target directory (it doesn't exist on a fresh Pi):
-#        ssh pi@photo-pi.local 'mkdir -p /home/pi/picframe'
-#      Then copy the files (run from the f:\_PhotoFrame\picframe\ folder):
-#        scp -r src/           pi@photo-pi.local:/home/pi/picframe/src/
-#        scp pyproject.toml    pi@photo-pi.local:/home/pi/picframe/
-#        scp README.md         pi@photo-pi.local:/home/pi/picframe/
-#        scp picframe_autoinstall.sh pi@photo-pi.local:/home/pi/
-#      Or via LAN IP if mDNS is not yet available (replace photo-pi.local with <PI_IP>).
-#      Windows PowerShell tip - create dir and copy everything at once:
-#        ssh pi@<PI_IP> 'mkdir -p /home/pi/picframe'
-#        scp -r src pyproject.toml README.md pi@<PI_IP>:/home/pi/picframe/
-#        scp picframe_autoinstall.sh pi@<PI_IP>:/home/pi/
-#      Fix Windows CRLF line endings and add execute permission (required after scp from Windows!):
-#        ssh pi@<PI_IP> 'sed -i "s/\r//" /home/pi/picframe_autoinstall.sh && chmod +x /home/pi/picframe_autoinstall.sh'
-#      Result on Pi:
-#        /home/pi/picframe_autoinstall.sh
-#        /home/pi/picframe/pyproject.toml
-#        /home/pi/picframe/README.md
-#        /home/pi/picframe/src/   <- Python source files (including gen_nopic.py)
+#   2. Clone repository on the Pi:
+#        cd /home/pi
+#        git clone https://github.com/NexArt-dot/Photo-Frame.git
 #
-#   3. Run once as root:
-#        sudo bash /home/pi/picframe_autoinstall.sh
+#   3. Run once as root from the repo:
+#        cd /home/pi/Photo-Frame/picframe
+#        sudo bash picframe_autoinstall.sh
+#
+#      Optional: override source repository/branch during install:
+#        sudo GITHUB_REPO="https://github.com/NexArt-dot/Photo-Frame.git" \
+#             GITHUB_BRANCH="main" \
+#             bash picframe_autoinstall.sh
 #
 #   4. The script reboots automatically between phases and resumes itself.
 #   5. After the final reboot picframe starts and shows no_pictures.jpg with
@@ -65,6 +54,8 @@ VENV_DIR="$INSTALL_DIR/venv_picframe"
 LOG_FILE="/home/pi/picframe_autoinstall.log"
 STATE_FILE="/home/pi/.picframe_install_state"
 SERVICE_NAME="picframe_autoinstall"
+DEFAULT_GITHUB_REPO="https://github.com/NexArt-dot/Photo-Frame.git"
+DEFAULT_GITHUB_BRANCH="main"
 # Script must live here to survive reboots
 SCRIPT_PATH="/home/pi/picframe_autoinstall.sh"
 # Source tree layout expected on Pi:
@@ -483,10 +474,52 @@ SMBCONF
 fi
 
 # =============================================================================
-# STATE 2 - Install picframe from local source and initialize
+# STATE 2 - Install picframe from GitHub or local source and initialize
 # =============================================================================
 if [ "$CURRENT_STATE" -eq 2 ]; then
     log ">>> STATE 2: Installing picframe (editable) from $INSTALL_DIR <<<"
+
+    # GitHub-first bootstrap: if source tree is missing/incomplete, clone from repo.
+    if [ ! -d "$INSTALL_DIR/src" ] || [ ! -f "$INSTALL_DIR/pyproject.toml" ]; then
+        local_repo="${GITHUB_REPO:-$DEFAULT_GITHUB_REPO}"
+        local_branch="${GITHUB_BRANCH:-$DEFAULT_GITHUB_BRANCH}"
+        clone_dir="/tmp/picframe_github_clone"
+
+        log "Local source incomplete - cloning from GitHub."
+        log "Repo: $local_repo"
+        log "Branch: $local_branch"
+
+        check_internet
+        rm -rf "$clone_dir"
+        mkdir -p "$clone_dir"
+
+        if ! timeout 600 git clone --depth 1 --branch "$local_branch" "$local_repo" "$clone_dir" 2>&1 | tee -a "$LOG_FILE"; then
+            die "Failed to clone source from GitHub.
+Repo: $local_repo
+Branch: $local_branch
+Fix network or repository settings and run installer again."
+        fi
+
+        rm -rf "$INSTALL_DIR"
+        mkdir -p "$INSTALL_DIR"
+
+        # Repository layout can be either repo-root=picframe package or repo-root containing picframe/.
+        if [ -f "$clone_dir/picframe/pyproject.toml" ] && [ -d "$clone_dir/picframe/src" ]; then
+            cp -a "$clone_dir/picframe/." "$INSTALL_DIR/"
+        elif [ -f "$clone_dir/pyproject.toml" ] && [ -d "$clone_dir/src" ]; then
+            cp -a "$clone_dir/." "$INSTALL_DIR/"
+        else
+            rm -rf "$clone_dir"
+            die "GitHub clone succeeded, but expected picframe source layout was not found.
+Expected one of:
+  $clone_dir/picframe/{pyproject.toml,src/}
+  $clone_dir/{pyproject.toml,src/}"
+        fi
+
+        rm -rf "$clone_dir"
+        chown -R pi:pi "$INSTALL_DIR"
+        log "GitHub source prepared at $INSTALL_DIR"
+    fi
 
     # Check that source tree was copied to INSTALL_DIR.
     # Robust: if root pyproject.toml is missing but src/ exists, generate it automatically.
@@ -529,10 +562,8 @@ PYPROJECTEOF
             chown pi:pi "$INSTALL_DIR/pyproject.toml"
             log "pyproject.toml generated OK."
         else
-            die "Picframe source not found at $INSTALL_DIR (pyproject.toml and src/ missing).
-Copy files to the Pi first:
-  scp -r src pyproject.toml README.md pi@<PI_IP>:/home/pi/picframe/
-  scp picframe_autoinstall.sh pi@<PI_IP>:/home/pi/"
+                        die "Picframe source not found at $INSTALL_DIR (pyproject.toml and src/ missing).
+Run from repository checkout or set GITHUB_REPO/GITHUB_BRANCH and re-run installer."
         fi
     fi
     # Create stub README.md if missing (referenced in pyproject.toml)
@@ -736,9 +767,9 @@ USERSVCEOF
 
     # ---- gen_nopic.py is part of the source tree (src/gen_nopic.py) ----
     # No inline generation needed - the file is already at $INSTALL_DIR/src/gen_nopic.py
-    # (copied to Pi along with the rest of src/ before running this installer).
+    # (provided by GitHub checkout or local source tree).
     [ -f "$INSTALL_DIR/src/gen_nopic.py" ] || die "src/gen_nopic.py not found in $INSTALL_DIR/src/.
-Make sure src/ was copied to the Pi: scp -r src pi@<PI_IP>:/home/pi/picframe/"
+Verify repository content and rerun installer (or set GITHUB_REPO/GITHUB_BRANCH)."
     chmod +x "$INSTALL_DIR/src/gen_nopic.py"
     log "gen_nopic.py found in src/ OK."
 

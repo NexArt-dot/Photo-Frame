@@ -1,66 +1,52 @@
-## PictureFrame powered by pi3d
+# PictureFrame Powered by pi3d
 
-![picframe logo](https://github.com/helgeerbe/picframe/wiki/images/Picframe_Logo.png)
-
-- [PictureFrame powered by pi3d](#pictureframe-powered-by-pi3d)
-- [What Is PictureFrame?](#what-is-pictureframe)
-- [History of PictureFrame](#history-of-pictureframe)
-- [Highlights of PictureFrame](#highlights-of-pictureframe)
-- [Documentation](#documentation)
-- [Acknowledgement](#acknowledgement)
+Repository: https://github.com/NexArt-dot/Photo-Frame
 
 ## What Is PictureFrame?
 
-This is a viewer for a raspberry powered picture frame. For remote control it provides an automatic integration into [Home Assistant](https://www.home-assistant.io/) via MQTT discovery.
+PictureFrame is a Raspberry Pi digital photo frame viewer with local rendering, metadata overlays, filtering, and remote control interfaces.
 
-- https://github.com/helgeerbe/picframe
-- Paddy Gaunt, Jeff Godfrey, Helge Erbe
-- Licence: MIT
-- Tested on rasberry 3B+/4, Ubuntu 20.10 and Python 3.7
+## Highlights
 
-## History of PictureFrame
+- Smooth image transitions and mat effects
+- Photo metadata overlays (title, location, date)
+- Portrait pairing and slideshow controls
+- Keyboard, mouse, and touch support
+- Filtering by tags, location, directory, and date
+- HTTP and MQTT-capable control interfaces
 
-When I started 2019 my DIY project building a raspberry powered digital picture frame I came across Wolfgang's website [www.thedigitalpictureframe.com](https://www.thedigitalpictureframe.com/). I ran my frame with the [pi3d PictureFrame2020.py](https://github.com/pi3d/pi3d_demos) viewer, but always missed a more deeply integration to my smart home server running [Home Assistant](https://www.home-assistant.io/).As my personel corona project I decided to rewrite the viewer to my needs. Hoping  someone can make use of it.
+## Installation
 
+Use the autoinstaller in this repository:
 
-## Highlights of PictureFrame
+```bash
+cd /home/pi
+git clone https://github.com/NexArt-dot/Photo-Frame.git
+cd /home/pi/Photo-Frame/picframe
+chmod +x picframe_autoinstall.sh
+sudo bash picframe_autoinstall.sh
+```
 
-- Viewer
-  - blend effects
-  - auto mat generation
-  - photo metadata overlays (title, location, date, ...)
-  - live clock
-  - automatic pairing of portrait images
-  - keyboard, mouse and touch screen support
-- Filter by
-  - IPTC tags
-  - location
-  - directories
-  - date
-- Remote Control
-  - control interface for mqtt, http(s)
-  - tun on/off display
-  - next/prev/pause image
-  - shuffle play
-  - toggle metadata overlays
-  - toggle clock visibility
-  - retrieve image meta info (exif, IPTC)
+The installer is GitHub-first and can auto-clone source in STATE 2 if /home/pi/picframe is incomplete.
+
+Optional source override:
+
+```bash
+sudo GITHUB_REPO="https://github.com/NexArt-dot/Photo-Frame.git" \
+	GITHUB_BRANCH="main" \
+	bash picframe_autoinstall.sh
+```
 
 ## Documentation
 
-[Full documentation can be found at the project's wiki](https://github.com/helgeerbe/picframe/wiki).
+- Installation guide: ../guide/INSTALL_GUIDE.md
+- Installation quick README: ../guide/README_installation.md
+- Dependency reference: ../guide/DEPENDENCIES.md
 
-Please note that PictureFrame may change significantly during its development.
-Bug reports, comments, feature requests and fixes are most welcome!
+## License
 
-To find out what's new or improved have a look at the [changelog](https://github.com/helgeerbe/picframe/wiki/Changelog).
+MIT
 
-## Acknowledgement
+## Acknowledgements
 
-[glenvorel](https://github.com/glenvorel) Thanks for the new keyboard, mouse and touch screen support.
-
-Many Thanks to Wolfgang [www.thedigitalpictureframe.com](https://www.thedigitalpictureframe.com/) for your inspiring work. 
-
-A special Thank to Paddy Gaunt one of the authors of the [pi3d](https://github.com/pi3d/pi3d_demos) project. You are doing a great job!
-
-Last but no least a big Thank You to Jeff Godfrey. Your auto mat feature and database driven cache is an outstanding piece of code.
+Thanks to the broader Pi3D and digital photo frame community for inspiration and contributions.
