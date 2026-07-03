@@ -44,11 +44,11 @@ def get_video_info(video_path: str) -> VideoMetadata:
     """Retrieves metadata about the video file using FFprobe."""
     logger = logging.getLogger("get_video_info")
     start_time = time.time()
-    
+
     # Přidat debug logging pro AVI soubory
     if video_path.lower().endswith('.avi'):
         logger.info("Processing AVI file: %s", video_path)
-    
+
     try:
         cmd = [
             "ffprobe", "-v", "error",
@@ -57,22 +57,22 @@ def get_video_info(video_path: str) -> VideoMetadata:
             "-show_entries", "format=duration",
             "-of", "json"
         ]
-        
+
         # Pro AVI soubory přidat speciální parametry
         if video_path.lower().endswith('.avi'):
             cmd.extend(["-fflags", "+genpts", "-avoid_negative_ts", "make_zero"])
-        
+
         cmd.append(video_path)
-        
+
         result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                 text=True, check=True)
         info = json.loads(result.stdout)
-        
+
         # Speciální handling pro AVI soubory bez stream info
         if video_path.lower().endswith('.avi') and not info.get("streams"):
             logger.warning("AVI file has no stream information, using fallback")
             return VideoMetadata(640, 480, "1:1", 30.0, 0)
-        
+
         stream = info["streams"][0]
         width = stream.get("width", 0)
         height = stream.get("height", 0)
@@ -215,12 +215,12 @@ def get_video_info(video_path: str) -> VideoMetadata:
     except (subprocess.CalledProcessError, KeyError, ValueError, IndexError, TypeError) as e:
         elapsed = time.time() - start_time
         logger.warning("Failed to retrieve video metadata in %.3f seconds: %s", elapsed, e)
-        
+
         # Fallback pro AVI soubory
         if video_path.lower().endswith('.avi'):
             logger.info("Using AVI fallback metadata")
             return VideoMetadata(640, 480, "1:1", 30.0, 0)
-        
+
         return VideoMetadata(0, 0, "1:1", 0.0, 0)
 
 
@@ -341,14 +341,14 @@ class VideoFrameExtractor:
                 "-pix_fmt", "rgb24",
                 "-vcodec", "rawvideo"
             ]
-            
+
             # AVI specifické opce
             if self.video_path.lower().endswith('.avi'):
                 cmd.extend(["-avoid_negative_ts", "make_zero"])
                 self.logger.debug("Using AVI-specific FFmpeg options")
-            
+
             cmd.append("-")
-            
+
             # Run ffmpeg and capture output - kratší timeout pro AVI
             # Kratší timeout pro AVI soubory kvůli možným problémům s XviD
             timeout = 5.0 if self.video_path.lower().endswith('.avi') else 30.0
@@ -363,7 +363,7 @@ class VideoFrameExtractor:
         except Exception as e:
             elapsed = time.time() - start_time
             self.logger.warning("Failed to retrieve video frame in %.3f seconds: %s", elapsed, e)
-            
+
             # AVI fallback metoda
             if self.video_path.lower().endswith('.avi'):
                 return self._get_avi_frame_fallback(dimensions, seek_time)
@@ -379,9 +379,9 @@ class VideoFrameExtractor:
                 "-vframes", "1", "-f", "image2pipe",
                 "-pix_fmt", "rgb24", "-vcodec", "rawvideo", "-"
             ]
-            process = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, 
+            process = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                      check=True, timeout=5.0)  # Velmi krátký timeout
-            
+
             width, height = dimensions
             if len(process.stdout) == width * height * 3:
                 frame = np.frombuffer(process.stdout, dtype=np.uint8).reshape((height, width, 3))
@@ -389,7 +389,7 @@ class VideoFrameExtractor:
             else:
                 self.logger.warning("AVI fallback: unexpected frame data size")
                 return None
-                
+
         except Exception as e:
             self.logger.warning("AVI fallback also failed: %s", e)
             # Pokud ani fallback nefunguje, vrátit černý obrázek
@@ -448,7 +448,7 @@ class VideoFrameExtractor:
             # Apply sample_aspect_ratio scaling if needed
             first_image = self._apply_sample_aspect_ratio(first_image, sar)
             last_image = self._apply_sample_aspect_ratio(last_image, sar)
-            
+
             # Zpracovat snímky bez ukládání na disk
             first_image = self._process_video_frame(first_image)
             last_image = self._process_video_frame(last_image)
@@ -519,15 +519,15 @@ class VideoFrameExtractor:
                 "-pix_fmt", "rgb24",
                 "-vcodec", "rawvideo"
             ]
-            
+
             # AVI specifické opce
             if video_path.lower().endswith('.avi'):
                 cmd.extend(["-avoid_negative_ts", "make_zero"])
-                
+
             cmd.append("-")
-            
+
             result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-            
+
             if result.returncode == 0 and result.stdout:
                 # Získat rozměry videa
                 metadata = get_video_info(video_path)
@@ -536,10 +536,10 @@ class VideoFrameExtractor:
                     if len(frame_data) == metadata.width * metadata.height * 3:
                         frame = frame_data.reshape((metadata.height, metadata.width, 3))
                         return Image.fromarray(frame)
-            
+
         except Exception as e:
             logging.getLogger("VideoFrameExtractor").warning("Could not extract frame from video: %s", e)
-        
+
         return None
 
 
@@ -553,7 +553,7 @@ class VideoStreamer:
                  fit_display: bool = False, enable_audio: bool = False) -> None:
         self.__logger = logging.getLogger("video_streamer")
         self.__logger.debug("Initializing VideoStreamer")
-        
+
         # Uložit hodnoty pro opětovné použití
         self.x = x
         self.y = y
@@ -588,7 +588,7 @@ class VideoStreamer:
             cmd.append("--fit_display")
         if enable_audio:
             cmd.append("--enable_audio")
-        
+
         try:
             self._proc = subprocess.Popen(
                 cmd,
@@ -609,7 +609,7 @@ class VideoStreamer:
             # Start a thread to listen for stderr output from the player
             self._stderr_thread = threading.Thread(target=self._listen_stderr, daemon=True)
             self._stderr_thread.start()
-            
+
             # Dát procesu čas na inicializaci
             time.sleep(0.5)
         except Exception as e:
@@ -685,13 +685,13 @@ class VideoStreamer:
         if not os.path.exists(video_path):
             self.__logger.error("Error: File '%s' not found.", video_path)
             return
-        
+
         # Uložit aktuální video pro pozdější reference
         self._current_video = video_path
-        
+
         # Zjistit formát videa
         is_avi = video_path.lower().endswith('.avi')
-        
+
         # Ukončit stávající proces, pokud existuje
         if self._proc is not None:
             self.__logger.debug("Killing existing player process")
@@ -712,7 +712,7 @@ class VideoStreamer:
         # Minimalizované zpoždění před restartem přehrávače (nižší latence přepnutí)
         sleep_time = 0.2 if is_avi else 0.1
         time.sleep(sleep_time)
-        
+
         # Spustit nový proces pro video přehrávač s rozšířenými parametry
         try:
             # Determine log level name for child process
@@ -726,9 +726,9 @@ class VideoStreamer:
             cmd = [
                 sys.executable,
                 os.path.join(os.path.dirname(__file__), "video_player.py"),
-                "--x", str(self.x), 
-                "--y", str(self.y), 
-                "--w", str(self.w), 
+                "--x", str(self.x),
+                "--y", str(self.y),
+                "--w", str(self.w),
                 "--h", str(self.h),
                 "--log_level", log_level_str
             ]
@@ -738,26 +738,26 @@ class VideoStreamer:
             if self.enable_audio:
                 cmd.append("--enable_audio")
                 self.__logger.debug("Enabling audio for video playback")
-                
+
             self.__logger.debug(f"Starting player process with command: {' '.join(cmd)}")
-            
+
             # Vyčistit potenciální blokující procesy před spuštěním nového
             os.system("killall -9 vlc 2>/dev/null || true")
             os.system("killall -9 cvlc 2>/dev/null || true")
             time.sleep(1.0)
-            
+
             # Vyčistit potenciální proměnné prostředí, které by mohly ovlivnit VLC
             custom_env = os.environ.copy()
             # Explicitně nastavit DISPLAY proměnnou
             if "DISPLAY" not in custom_env:
                 custom_env["DISPLAY"] = ":0"
-                
+
             # Přidat podporu pro Wayland, pokud je detekován
             if "WAYLAND_DISPLAY" in custom_env:
                 self.__logger.debug("Detected Wayland display: %s", custom_env["WAYLAND_DISPLAY"])
                 custom_env["QT_QPA_PLATFORM"] = "wayland"
                 custom_env["SDL_VIDEODRIVER"] = "wayland,x11"
-                
+
             # Spustit proces s vlastním prostředím
             self._proc = subprocess.Popen(
                 cmd,
@@ -780,12 +780,12 @@ class VideoStreamer:
             # Start a thread to listen for stderr output from the player
             self._stderr_thread = threading.Thread(target=self._listen_stderr, daemon=True)
             self._stderr_thread.start()
-            
+
             # Zbytečné dlouhé čekání odstraněno – spolehne se na smyčku níže čekající na STATE:PLAYING
-            
+
             # Nejprve zkontrolujeme, zda je soubor přístupný a validní
             self.__logger.info("Loading video file: %s", video_path)
-            
+
             # Zkontrolovat specifické formáty
             is_avi = video_path.lower().endswith('.avi')
             if is_avi:
@@ -802,13 +802,13 @@ class VideoStreamer:
                     ]
                     result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                       text=True, timeout=5)
-                    
+
                     # Zalogovat informace o kodeku
                     if result.returncode == 0:
                         self.__logger.debug("AVI codec information: %s", result.stdout)
                 except Exception as e:
                     self.__logger.warning("Error checking AVI codec: %s", e)
-            
+
             # Poslat příkaz pro načtení videa s příznakem formátu
             # Použít quotes pro soubory s mezerami
             import shlex
@@ -823,7 +823,8 @@ class VideoStreamer:
                 real_path = os.path.realpath(video_path)
             except Exception:
                 real_path = video_path
-            if real_path.startswith('/mnt/') or real_path.startswith('/home/pi/mnt/'):
+            user_mnt = os.path.join(os.path.expanduser('~'), 'mnt')
+            if real_path.startswith('/mnt/') or real_path == user_mnt or real_path.startswith(user_mnt + os.sep):
                 timeout = 30  # seconds for network/NFS/SMB files
                 self.__logger.debug("Using extended timeout for network file: %d seconds", timeout)
             else:
@@ -836,7 +837,7 @@ class VideoStreamer:
                     if not self.player_alive():
                         self.__logger.error("Player process died during initialization")
                         return
-                        
+
                     if time.time() - start_time > timeout:
                         # Raise exception if player fails to start in time
                         raise RuntimeError(f"Video player did not start within {timeout} seconds")
@@ -869,7 +870,7 @@ class VideoStreamer:
             True if the video is playing, False otherwise.
         """
         result = self._is_playing and self.player_alive()
-        self.__logger.debug("is_playing: _is_playing=%s player_alive=%s -> %s", 
+        self.__logger.debug("is_playing: _is_playing=%s player_alive=%s -> %s",
                           self._is_playing, self.player_alive(), result)
         return result
 

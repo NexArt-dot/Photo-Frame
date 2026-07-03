@@ -3,7 +3,7 @@
 import os, socket, subprocess
 from pathlib import Path
 
-DATA_DIR = '/home/pi/picframe/picframe_data/data'
+DATA_DIR = os.environ.get('PICFRAME_DATA_DIR', str(Path.home() / 'picframe' / 'picframe_data' / 'data'))
 BASE_IMG = os.path.join(DATA_DIR, 'no_pictures_base.jpg')
 OUT_IMG  = os.path.join(DATA_DIR, 'no_pictures.jpg')
 FONT     = os.path.join(DATA_DIR, 'fonts/NotoSans-Regular.ttf')
