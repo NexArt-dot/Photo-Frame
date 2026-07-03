@@ -220,10 +220,10 @@ __marimo__/
 .streamlit/secrets.toml
 
 # Custom
-Doc
-guide
-Backup
-scripts
-.vscode
-.editorconfig
-_PhotoFrame.code-workspace
+/Doc/
+/guide/
+/Backup/
+/scripts/
+/.vscode/
+/.editorconfig
+/_PhotoFrame.code-workspace
