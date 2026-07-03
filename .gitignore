@@ -225,3 +225,5 @@ guide
 Backup
 scripts
 .vscode
+.editorconfig
+_PhotoFrame.code-workspace
