@@ -1,10 +1,10 @@
 #!/bin/bash
-# Picframe start script – called by labwc autostart
-# Waits for Wayland socket, re-mounts configured network shares, then starts picframe.
+# PhotoFrame start script – called by labwc autostart
+# Waits for Wayland socket, re-mounts configured network shares, then starts PhotoFrame.
 
-LOG_DIR="/home/pi/picframe/picframe_logs"
+LOG_DIR="/home/pi/PhotoFrame/PhotoFrame_logs"
 mkdir -p "$LOG_DIR"
-LOG_FILE="$LOG_DIR/picframe_$(date +%Y%m%d_%H%M%S).log"
+LOG_FILE="$LOG_DIR/PhotoFrame_$(date +%Y%m%d_%H%M%S).log"
 
 export HOME=/home/pi
 # Do NOT override XDG_RUNTIME_DIR – labwc sets it correctly
@@ -18,9 +18,9 @@ for i in $(seq 1 30); do
 done
 
 # Re-mount configured network shares (skips already-mounted ones)
-SHARES_FILE="/home/pi/picframe/picframe_data/config/shares.json"
+SHARES_FILE="/home/pi/PhotoFrame/PhotoFrame_data/config/shares.json"
 if [ -f "$SHARES_FILE" ]; then
-    /home/pi/picframe/venv_picframe/bin/python3 - "$SHARES_FILE" >> "$LOG_FILE" 2>&1 <<'PYEOF'
+    /home/pi/PhotoFrame/venv_PhotoFrame/bin/python3 - "$SHARES_FILE" >> "$LOG_FILE" 2>&1 <<'PYEOF'
 import json, subprocess, os, tempfile, sys
 shares_file = sys.argv[1]
 try:
@@ -69,16 +69,16 @@ if command -v pulseaudio >/dev/null 2>&1; then
 fi
 
 # Refresh no_pictures.jpg with current system info (IP, hostname, model, RAM)
-GENNOPIC="/home/pi/picframe/gen_nopic.py"
+GENNOPIC="/home/pi/PhotoFrame/gen_nopic.py"
 if [ -f "$GENNOPIC" ]; then
-    /home/pi/picframe/venv_picframe/bin/python3 "$GENNOPIC" >> "$LOG_FILE" 2>&1 || true
+    /home/pi/PhotoFrame/venv_PhotoFrame/bin/python3 "$GENNOPIC" >> "$LOG_FILE" 2>&1 || true
 fi
 
-# Activate venv and start picframe
-source /home/pi/picframe/venv_picframe/bin/activate
-CONFIG="/home/pi/picframe/picframe_data/config/configuration.yaml"
+# Activate venv and start PhotoFrame
+source /home/pi/PhotoFrame/venv_PhotoFrame/bin/activate
+CONFIG="/home/pi/PhotoFrame/PhotoFrame_data/config/configuration.yaml"
 if [ -f "$CONFIG" ]; then
-    exec picframe "$CONFIG" >> "$LOG_FILE" 2>&1
+    exec PhotoFrame "$CONFIG" >> "$LOG_FILE" 2>&1
 else
-    exec picframe >> "$LOG_FILE" 2>&1
+    exec PhotoFrame >> "$LOG_FILE" 2>&1
 fi

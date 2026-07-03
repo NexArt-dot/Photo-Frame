@@ -6,8 +6,8 @@ viewer:
   fps: 20.0                         # default=20.0
   background: [0.2, 0.2, 0.3, 1.0]  # default=[0.2, 0.2, 0.3, 1.0], RGBA to fill edges when fitting
   blend_type: "blend"               # default="blend", choices={"blend", "burn", "bump"}, type of blend the shader can do
-  font_file: "/home/pi/picframe/picframe_data/data/fonts/NotoSans-Regular.ttf"
-  shader: "/home/pi/picframe/picframe_data/data/shaders/blend_new"
+  font_file: "/home/pi/PhotoFrame/PhotoFrame_data/data/fonts/NotoSans-Regular.ttf"
+  shader: "/home/pi/PhotoFrame/PhotoFrame_data/data/shaders/blend_new"
   show_text_fm: "%b %d, %Y"  # default "%b %d, %Y", format to show date over the image
   show_text_tm: 20.0         # default=20.0, time to show text over image with file name
   show_text_sz: 20           # default=40, text character size
@@ -29,7 +29,7 @@ viewer:
   display_power: 2           # default=0. choices={0, 1, 2}, 0 will use legacy `vcgencmd`, 1 will use `xset`, 2 will use 'wlr-randr' to blank the display
   use_glx: False             # default=False. Set to True on linux with xserver running. NB use_sdl2 might need to be False for this to work.
   use_sdl2: True             # default=True. pysdl2 can use display without xserver, it should be installed as a dependency of pi3d
-                             # but might need `sudo apt install libsdl2-dev` if picframe gives errors about missing sdl2
+                             # but might need `sudo apt install libsdl2-dev` if PhotoFrame gives errors about missing sdl2
 
   mat_images: True           # default=0.01, True, automatically mat all images. False, don't automatically mat any images. Real value, auto-mat all images with aspect ratio difference > than value
   mat_type: null             # default=null, A string containing the mat types to choose from when matting images. It can consist of any or
@@ -40,7 +40,7 @@ viewer:
   inner_mat_border: 10                                             # default=40, Minimum inner mat border in pixels (for styles that use it)
   outer_mat_use_texture: True                                      # default=True, True uses a texture for the outer mat. False creates a solid-color outer mat.
   inner_mat_use_texture: False                                     # default=False, True uses a texture for the inner mat. False creates a solid-color inner mat.
-  mat_resource_folder: "/home/pi/picframe/picframe_data/data/mat"  # Folder containing mat image files
+  mat_resource_folder: "/home/pi/PhotoFrame/PhotoFrame_data/data/mat"  # Folder containing mat image files
 
   show_clock: True           # default=False, True shows clock overlay. False does not show clock overlay
   clock_justify: "R"         # default="R", clock justification L, C, or R
@@ -57,9 +57,9 @@ viewer:
   geo_suppress_list: []      # default=None, substrings to remove from the location text
 
 model:
-  pic_dir: "/home/pi/picframe/Pictures"                                 # default="/home/pi/Pictures", /mnt/nas/Test" root folder for images
-  follow_links: False                                                   # default=False, By default, picframe will not walk down into symbolic links that resolve to directories. Set follow_links to True to visit directories pointed to by symlinks, on systems that support them.
-  no_files_img: "/home/pi/picframe/picframe_data/data/no_pictures.jpg"  # default="PictureFrame2020img.jpg", image to show if none selected
+  pic_dir: "/home/pi/PhotoFrame/Pictures"                                 # default="/home/pi/Pictures", /mnt/nas/Test" root folder for images
+  follow_links: False                                                   # default=False, By default, PhotoFrame will not walk down into symbolic links that resolve to directories. Set follow_links to True to visit directories pointed to by symlinks, on systems that support them.
+  no_files_img: "/home/pi/PhotoFrame/PhotoFrame_data/data/no_pictures.jpg"  # default="PhotoFrame2020img.jpg", image to show if none selected
   subdirectory: ""                                                      # default="", subdir of pic_dir
   recent_n: 0                                                           # default=7 (days), when shuffling file change date more recent than this number of days play before the rest
   reshuffle_num: 1                                                      # default=1, times through before reshuffling
@@ -84,8 +84,8 @@ model:
       ["region", "state", "province"],
       ["country"],
     ]
-  db_file: "/home/pi/picframe/picframe_data/data/pictureframe.db3"  # database used by PictureFrame
-  deleted_pictures: "/home/pi/picframe/DeletedPictures"             # folder to move deleted pictures to
+  db_file: "/home/pi/PhotoFrame/PhotoFrame_data/data/PhotoFrame.db3"  # database used by PhotoFrame
+  deleted_pictures: "/home/pi/PhotoFrame/DeletedPictures"             # folder to move deleted pictures to
   portrait_pairs: False
   location_filter: ""  # default="" filter clause for image location
   tags_filter: ""      # default="" filter clause for image tags
@@ -95,7 +95,7 @@ model:
 
 http:
   use_http: True                                # default=False. Set True to enable http NB THIS SERVER IS FOR LOCAL NETWORK AND SHOULD NOT BE EXPOSED TO EXTERNAL ACCESS
-  path: "/home/pi/picframe/picframe_data/html"  # path to where html files are located
+  path: "/home/pi/PhotoFrame/PhotoFrame_data/html"  # path to where html files are located
   port: 9000                                    # port used to serve pages by http server < 1024 requires root which is *bad* idea
   auth: false                                   # default=False. Set True if enable basic auth for http
   username: admin                               # username for basic auth

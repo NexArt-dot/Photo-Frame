@@ -6,15 +6,15 @@ import locale
 import sys
 from shutil import copytree
 
-from picframe import model, viewer_display, controller, __version__
+from PhotoFrame import model, viewer_display, controller, __version__
 
-PICFRAME_DATA_DIR = 'picframe_data'
+PHOTOFRAME_DATA_DIR = 'PhotoFrame_data'
 
 
 def copy_files(pkgdir, dest, target):
     try:
         fullpath = os.path.join(pkgdir,  target)
-        destination = os.path.join(dest,  PICFRAME_DATA_DIR)
+        destination = os.path.join(dest,  PHOTOFRAME_DATA_DIR)
         destination = os.path.join(destination,  target)
         copytree(fullpath,  destination)
     except Exception:
@@ -22,7 +22,7 @@ def copy_files(pkgdir, dest, target):
 
 
 def create_config(root):
-    fullpath_root = os.path.join(root,  PICFRAME_DATA_DIR)
+    fullpath_root = os.path.join(root,  PHOTOFRAME_DATA_DIR)
     fullpath = os.path.join(fullpath_root, 'config')
     source = os.path.join(fullpath, 'configuration_example.yaml')
     destination = os.path.join(fullpath, 'configuration.yaml')
@@ -35,15 +35,15 @@ def create_config(root):
         print("This will configure ", destination)
         print("To keep default, just hit enter")
 
-        # replace all paths with selected picframe_data path
-        filedata = filedata.replace("~/picframe/picframe_data", fullpath_root)
+        # replace all paths with selected PhotoFrame_data path
+        filedata = filedata.replace("~/PhotoFrame/PhotoFrame_data", fullpath_root)
 
         # pic_dir
-        pic_dir = input("Enter picture directory [~/picframe/Pictures]: ")
+        pic_dir = input("Enter picture directory [~/PhotoFrame/Pictures]: ")
         if pic_dir == "":
-            pic_dir = "~/picframe/Pictures"  # convert to absolute path too for work-around on RPi4 running as root
+            pic_dir = "~/PhotoFrame/Pictures"  # convert to absolute path too for work-around on RPi4 running as root
         pic_dir = os.path.expanduser(pic_dir)
-        filedata = filedata.replace("~/picframe/Pictures", pic_dir)
+        filedata = filedata.replace("~/PhotoFrame/Pictures", pic_dir)
 
         # locale
         lan, enc = locale.getlocale()
@@ -56,7 +56,7 @@ def create_config(root):
             file.write(filedata)
 
         with open(run_start, "w") as file:  # TODO work-around for RPi4
-            file.write("from picframe import start\nstart.main()\n")
+            file.write("from PhotoFrame import start\nstart.main()\n")
     except Exception:
         raise
 
@@ -74,9 +74,9 @@ def check_packages(packages):
 
 
 def main():
-    _log_dir = os.path.expanduser('~/picframe/picframe_logs')
+    _log_dir = os.path.expanduser('~/PhotoFrame/PhotoFrame_logs')
     os.makedirs(_log_dir, exist_ok=True)
-    _log_file = os.path.join(_log_dir, 'picframe.log')
+    _log_file = os.path.join(_log_dir, 'PhotoFrame.log')
     _handler = RotatingFileHandler(_log_file, maxBytes=5 * 1024 * 1024, backupCount=3, encoding='utf-8')
     _handler.setFormatter(logging.Formatter('%(asctime)s - %(name)s - %(levelname)s - %(message)s'))
     logging.basicConfig(handlers=[_handler], level=logging.INFO)
@@ -86,7 +86,7 @@ def main():
     parser = argparse.ArgumentParser()
     group = parser.add_mutually_exclusive_group()
     group.add_argument("-i", "--initialize",
-                       help="creates standard file structure for picframe in destination directory",
+                       help="creates standard file structure for PhotoFrame in destination directory",
                        metavar=('DESTINATION_DIRECTORY'))
     group.add_argument("-v", "--version", help="print version information",
                        action="store_true")
@@ -96,19 +96,19 @@ def main():
         if os.geteuid() == 0:
             print("Don't run the initialize step with sudo. It might put the files in the wrong place!")
             return
-        pkgdir = sys.modules['picframe'].__path__[0]
+        pkgdir = sys.modules['PhotoFrame'].__path__[0]
         try:
             dest = os.path.abspath(os.path.expanduser(args.initialize))
             copy_files(pkgdir, dest, 'html')
             copy_files(pkgdir, dest, 'config')
             copy_files(pkgdir, dest, 'data')
             create_config(dest)
-            print('created {}/picframe_data'.format(dest))
+            print('created {}/PhotoFrame_data'.format(dest))
         except Exception as e:
             print("Can't copy files to: ", args.initialize, ". Reason: ", e)
         return
     elif args.version:
-        print("picframe version: ", __version__)
+        print("PhotoFrame version: ", __version__)
         print("\nChecking required packages......")  # TODO update list of packages
         required_packages = ['PIL',
                              'pi3d',

@@ -19,7 +19,7 @@ class GeoReverse:
         try:
             req = urllib.request.Request(
                 URL.format(lat, lon, self.__zoom, self.__geo_key, self.__language),
-                headers={'User-Agent': f'picframe/1.0 ({self.__geo_key})'}
+                headers={'User-Agent': f'PhotoFrame/1.0 ({self.__geo_key})'}
             )
             with urllib.request.urlopen(req, timeout=3.0) as response:
                 data = json.loads(response.read().decode())

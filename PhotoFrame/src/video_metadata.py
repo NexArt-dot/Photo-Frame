@@ -1,5 +1,5 @@
 """
-Video metadata handling module for picframe.
+Video metadata handling module for PhotoFrame.
 """
 from typing import Optional, Tuple, Any
 from dataclasses import dataclass

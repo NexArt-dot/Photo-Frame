@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1"/>
-<title>PicFrame Admin</title>
+<title>PhotoFrame Admin</title>
 <style>
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
 :root{--bg:#111827;--card:#1f2937;--border:#374151;--accent:#60a5fa;--text:#f3f4f6;--muted:#9ca3af;--ok:#34d399;--err:#f87171;--warn:#fbbf24}
@@ -92,7 +92,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;heigh
 
 <header>
   <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg>
-  <h1>PicFrame Admin</h1>
+  <h1>PhotoFrame Admin</h1>
   <a href="/">Ovládání →</a>
 </header>
 
@@ -427,7 +427,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;heigh
   </div>
 
   <div style="font-size:0.72rem;color:#4b5563;padding:4px 2px 4px">
-    Vyžaduje: <code>pi ALL=(ALL) NOPASSWD: /bin/mount, /bin/umount</code> v <code>/etc/sudoers.d/picframe-mount</code>
+    Vyžaduje: <code>pi ALL=(ALL) NOPASSWD: /bin/mount, /bin/umount</code> v <code>/etc/sudoers.d/PhotoFrame-mount</code>
   </div>
 </div>
 
@@ -454,7 +454,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;heigh
   <div class="card">
     <div class="card-header">🔄 Akce</div>
     <div class="card-body" style="display:flex;flex-direction:row;gap:10px">
-      <button class="btn btn-warn" style="flex:1" onclick="doRestart()">↺ Restartovat PicFrame</button>
+      <button class="btn btn-warn" style="flex:1" onclick="doRestart()">↺ Restartovat PhotoFrame</button>
       <button class="btn btn-success" style="flex:1" onclick="doRescan()">🔍 Znovu načíst fotky</button>
     </div>
   </div>
@@ -850,7 +850,7 @@ function setLogLevel(level) {
 
 // ---- System ----
 function doRestart() {
-  if (!confirm('Restartovat PicFrame?')) return;
+  if (!confirm('Restartovat PhotoFrame?')) return;
   fetch('/api/restart', {method:'POST'}).then(r=>r.json())
     .then(d => { toast(d.message + ' – obnoví se za 10s', 'ok'); setTimeout(()=>location.reload(), 10000); })
     .catch(() => { toast('Restart zahájen – obnoví se za 10s', 'ok'); setTimeout(()=>location.reload(), 10000); });

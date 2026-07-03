@@ -8,8 +8,8 @@ from datetime import datetime
 from PIL import Image, ImageFilter, ImageFile
 import numpy as np
 import pi3d  # type: ignore
-from picframe import mat_image, get_image_meta
-from picframe.video_streamer import VideoStreamer, VIDEO_EXTENSIONS, VideoFrameExtractor, get_video_info
+from PhotoFrame import mat_image, get_image_meta
+from PhotoFrame.video_streamer import VideoStreamer, VIDEO_EXTENSIONS, VideoFrameExtractor, get_video_info
 
 # supported display modes for display switch
 dpms_mode = ("unsupported", "pi", "x_dpms")

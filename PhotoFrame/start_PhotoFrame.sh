@@ -1,9 +1,9 @@
 #!/bin/bash
-# Picframe start script – called by labwc autostart
+# PhotoFrame start script – called by labwc autostart
 
-LOG_DIR="/home/pi/picframe/picframe_logs"
+LOG_DIR="/home/pi/PhotoFrame/PhotoFrame_logs"
 mkdir -p "$LOG_DIR"
-LOG_FILE="$LOG_DIR/picframe.log"
+LOG_FILE="$LOG_DIR/PhotoFrame.log"
 
 export HOME=/home/pi
 # Do NOT override XDG_RUNTIME_DIR – labwc sets it correctly
@@ -22,15 +22,15 @@ if command -v pulseaudio >/dev/null 2>&1; then
     pulseaudio --check 2>/dev/null || pulseaudio --start --exit-idle-time=-1 2>/dev/null || true
 fi
 
-# Activate venv and start picframe in a restart loop
-source /home/pi/picframe/venv_picframe/bin/activate
-CONFIG="/home/pi/picframe/picframe_data/config/configuration.yaml"
+# Activate venv and start PhotoFrame in a restart loop
+source /home/pi/PhotoFrame/venv_PhotoFrame/bin/activate
+CONFIG="/home/pi/PhotoFrame/PhotoFrame_data/config/configuration.yaml"
 while true; do
     if [ -f "$CONFIG" ]; then
-        picframe "$CONFIG" >> "$LOG_FILE" 2>&1
+        PhotoFrame "$CONFIG" >> "$LOG_FILE" 2>&1
     else
-        picframe >> "$LOG_FILE" 2>&1
+        PhotoFrame >> "$LOG_FILE" 2>&1
     fi
-    echo "$(date '+%Y-%m-%d %H:%M:%S') - picframe exited (code $?), restarting in 3s..." >> "$LOG_FILE"
+    echo "$(date '+%Y-%m-%d %H:%M:%S') - PhotoFrame exited (code $?), restarting in 3s..." >> "$LOG_FILE"
     sleep 3
 done

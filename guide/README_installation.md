@@ -1,8 +1,8 @@
-# Picframe Installation README
+# PhotoFrame Installation README
 
 Repository: https://github.com/NexArt-dot/Photo-Frame
 
-This document is a quick reference for installing and operating Picframe on Raspberry Pi.
+This document is a quick reference for installing and operating PhotoFrame on Raspberry Pi.
 
 ## Recommended Installation Flow
 
@@ -10,22 +10,22 @@ This document is a quick reference for installing and operating Picframe on Rasp
 ssh <USER>@photo-pi.local
 cd ~
 git clone https://github.com/NexArt-dot/Photo-Frame.git
-cd ~/Photo-Frame/picframe
-chmod +x picframe_autoinstall.sh
-sudo bash picframe_autoinstall.sh
+cd ~/Photo-Frame/PhotoFrame
+chmod +x PhotoFrame_autoinstall.sh
+sudo bash PhotoFrame_autoinstall.sh
 ```
 
 The installer resumes automatically after each reboot until all states are complete.
 
-In STATE 2, if the target home/picframe directory does not contain a valid source tree, the installer clones from GitHub automatically.
+In STATE 2, if the target home/PhotoFrame directory does not contain a valid source tree, the installer clones from GitHub automatically.
 
 ## Source Override (Optional)
 
 ```bash
-cd ~/Photo-Frame/picframe
+cd ~/Photo-Frame/PhotoFrame
 sudo GITHUB_REPO="https://github.com/NexArt-dot/Photo-Frame.git" \
 	GITHUB_BRANCH="main" \
-	bash picframe_autoinstall.sh
+	bash PhotoFrame_autoinstall.sh
 ```
 
 This is useful when validating changes from another branch or fork.
@@ -33,7 +33,7 @@ This is useful when validating changes from another branch or fork.
 Optional explicit user and Samba password override:
 
 ```bash
-sudo PICFRAME_USER="<USER>" PICFRAME_SAMBA_PASSWORD="<SMB_PASSWORD>" bash picframe_autoinstall.sh
+sudo PHOTOFRAME_USER="<USER>" PHOTOFRAME_SAMBA_PASSWORD="<SMB_PASSWORD>" bash PhotoFrame_autoinstall.sh
 ```
 
 ## Installer States
@@ -42,31 +42,31 @@ sudo PICFRAME_USER="<USER>" PICFRAME_SAMBA_PASSWORD="<SMB_PASSWORD>" bash picfra
 |---|---|
 | 0 | OS update and upgrade |
 | 1 | System dependencies, Samba, hostname, boot behavior |
-| 2 | Python virtual environment and Picframe installation |
+| 2 | Python virtual environment and PhotoFrame installation |
 | 3 | Autostart setup, systemd user service, final reboot |
 
 ## Installed Components
 
-- Python virtual environment at /home/pi/picframe/venv_picframe
-- Runtime data at /home/pi/picframe/picframe_data
-- Logs at /home/pi/picframe/picframe_logs
-- Systemd user service: picframe.service
-- SMB share: \\PHOTO-PI\picframe
+- Python virtual environment at /home/pi/PhotoFrame/venv_PhotoFrame
+- Runtime data at /home/pi/PhotoFrame/PhotoFrame_data
+- Logs at /home/pi/PhotoFrame/PhotoFrame_logs
+- Systemd user service: PhotoFrame.service
+- SMB share: \\PHOTO-PI\PhotoFrame
 
 ## Common Commands
 
 ```bash
 # Service status
-su - pi -c "XDG_RUNTIME_DIR=/run/user/1000 systemctl --user status picframe.service"
+su - pi -c "XDG_RUNTIME_DIR=/run/user/1000 systemctl --user status PhotoFrame.service"
 
 # Restart service
-su - pi -c "XDG_RUNTIME_DIR=/run/user/1000 systemctl --user restart picframe.service"
+su - pi -c "XDG_RUNTIME_DIR=/run/user/1000 systemctl --user restart PhotoFrame.service"
 
 # Follow runtime logs
-tail -f /home/pi/picframe/picframe_logs/picframe_*.log
+tail -f /home/pi/PhotoFrame/PhotoFrame_logs/PhotoFrame_*.log
 
 # Follow installer log
-tail -f /home/pi/picframe_autoinstall.log
+tail -f /home/pi/PhotoFrame_autoinstall.log
 ```
 
 ## Troubleshooting
@@ -76,8 +76,8 @@ tail -f /home/pi/picframe_autoinstall.log
 Re-run the same command:
 
 ```bash
-cd /home/pi/Photo-Frame/picframe
-sudo bash picframe_autoinstall.sh
+cd /home/pi/Photo-Frame/PhotoFrame
+sudo bash PhotoFrame_autoinstall.sh
 ```
 
 The script uses a state file and continues from the last successful stage.
@@ -93,10 +93,10 @@ The script uses a state file and continues from the last successful stage.
 - Check service logs with journalctl:
 
 ```bash
-su - pi -c "XDG_RUNTIME_DIR=/run/user/1000 journalctl --user -u picframe.service -n 100 --no-pager"
+su - pi -c "XDG_RUNTIME_DIR=/run/user/1000 journalctl --user -u PhotoFrame.service -n 100 --no-pager"
 ```
 
-- Confirm that /home/pi/picframe/picframe_data/config/configuration.yaml exists.
+- Confirm that /home/pi/PhotoFrame/PhotoFrame_data/config/configuration.yaml exists.
 
 ## Additional References
 

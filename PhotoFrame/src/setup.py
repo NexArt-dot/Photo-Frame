@@ -1,5 +1,5 @@
 from setuptools import setup
-import picframe.versioneer as versioneer
+import PhotoFrame.versioneer as versioneer
 
 
 setup(

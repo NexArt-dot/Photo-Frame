@@ -1,16 +1,16 @@
 [build-system]
-requires = ["setuptools"]
+requires = ["setuptools", "versioneer[toml]", "tomli; python_version < '3.11'"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "picframe"
+name = "PhotoFrame"
 description = "Picture frame viewer powered by raspberry with homeassistant integration"
 keywords = [
-    "picframe",
-    "viewer",
-    "raspberry",
+    "PhotoFrame", 
+    "viewer", 
+    "raspberry", 
     "raspi",
-    "homeassistant",
+    "homeassistant", 
     "hass"]
 authors = [
   { name = "Marek Svoboda" },
@@ -18,7 +18,7 @@ authors = [
 maintainers = [
   { name = "Marek Svoboda" },
 ]
-readme = {text = "See root README.md in the repository: https://github.com/NexArt-dot/Photo-Frame", content-type = "text/markdown"}
+readme = "README.md"
 license = {text = "MIT"}
 requires-python = ">=3.7"
 classifiers=[
@@ -31,7 +31,7 @@ classifiers=[
     "Programming Language :: Python :: 3.13",
     "Topic :: Multimedia :: Graphics :: Viewers",
 ]
-version = "2026.5.29"
+dynamic = ["version"]
 dependencies = [
     "Pillow>=10.2.0",
     "defusedxml",
@@ -42,18 +42,27 @@ dependencies = [
     "ninepatch>=0.2.0",
     "pi_heif>=0.8.0",
     "python-vlc",
-    "pysdl2",
 ]
 
 [project.scripts]
-picframe = "picframe.start:main"
+PhotoFrame = "PhotoFrame.start:main"
 
 [tool.setuptools]
 include-package-data = true
-packages = ["picframe"]
 
-[tool.setuptools.package-dir]
-"picframe" = "src"
+[tool.setuptools.packages.find]
+namespaces = true
+where = ["."]
 
 
+[tool.setuptools.dynamic]
+version = {attr = "PhotoFrame.__version__"}
+readme = {file = ["README.md"]}
 
+[tool.versioneer]
+VCS = "git"
+style = "pep440"
+versionfile_source = "PhotoFrame/_version.py"
+versionfile_build = "PhotoFrame/_version.py"
+tag_prefix = ""
+parentdir_prefix = "PhotoFrame-"

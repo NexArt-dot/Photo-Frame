@@ -3,9 +3,9 @@ import os
 import time
 import logging
 import locale
-from picframe import geo_reverse, image_cache
+from PhotoFrame import geo_reverse, image_cache
 
-DEFAULT_CONFIGFILE = "~/picframe/picframe_data/config/configuration.yaml"
+DEFAULT_CONFIGFILE = "~/PhotoFrame/PhotoFrame_data/config/configuration.yaml"
 DEFAULT_CONFIG = {
     'viewer': {
         'blur_amount': 12,
@@ -15,8 +15,8 @@ DEFAULT_CONFIG = {
         'fps': 20.0,
         'background': [0.2, 0.2, 0.3, 1.0],
         'blend_type': "blend",  # {"blend":0.0, "burn":1.0, "bump":2.0}
-        'font_file': '~/picframe/picframe_data/data/fonts/NotoSans-Regular.ttf',
-        'shader': '~/picframe/picframe_data/data/shaders/blend_new',
+        'font_file': '~/PhotoFrame/PhotoFrame_data/data/fonts/NotoSans-Regular.ttf',
+        'shader': '~/PhotoFrame/PhotoFrame_data/data/shaders/blend_new',
         'show_text_fm': '%b %d, %Y',
         'show_text_tm': 20.0,
         'show_text_sz': 40,
@@ -45,7 +45,7 @@ DEFAULT_CONFIG = {
         'inner_mat_border': 40,
         'inner_mat_use_texture': False,
         'outer_mat_use_texture': True,
-        'mat_resource_folder': '~/picframe/picframe_data/data/mat',
+        'mat_resource_folder': '~/PhotoFrame/PhotoFrame_data/data/mat',
         'show_clock': False,
         'clock_justify': "R",
         'clock_text_sz': 120,
@@ -60,8 +60,8 @@ DEFAULT_CONFIG = {
     },
     'model': {
 
-        'pic_dir': '~/picframe/Pictures',
-        'no_files_img': '~/picframe/picframe_data/data/no_pictures.jpg',
+        'pic_dir': '~/PhotoFrame/Pictures',
+        'no_files_img': '~/PhotoFrame/PhotoFrame_data/data/no_pictures.jpg',
         'follow_links': False,
         'subdirectory': '',
         'recent_n': 3,
@@ -78,7 +78,7 @@ DEFAULT_CONFIG = {
                      ['region', 'state', 'province'],
                      ['country']],
         'geo_key': 'this_needs_to@be_changed',  # use your email address
-        'db_file': '~/picframe/picframe_data/data/pictureframe.db3',
+        'db_file': '~/PhotoFrame/PhotoFrame_data/data/PhotoFrame.db3',
         'portrait_pairs': False,
         'update_interval': 2.0,
         'log_level': 'WARNING',
@@ -88,7 +88,7 @@ DEFAULT_CONFIG = {
     },
     'http': {
         'use_http': False,
-        'path': '~/picframe/picframe_data/html',
+        'path': '~/PhotoFrame/PhotoFrame_data/html',
         'port': 9000,
         'use_ssl': False,
         'keyfile': "/path/to/key.pem",

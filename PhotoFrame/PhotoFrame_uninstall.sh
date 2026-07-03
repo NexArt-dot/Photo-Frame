@@ -1,14 +1,14 @@
 #!/bin/bash
 # =============================================================================
-# Picframe UNINSTALLER for Raspberry Pi OS Bookworm
-# Removes everything installed by picframe_autoinstall.sh
-# Run as root: sudo bash /home/pi/picframe_uninstall.sh
+# PhotoFrame UNINSTALLER for Raspberry Pi OS Bookworm
+# Removes everything installed by PhotoFrame_autoinstall.sh
+# Run as root: sudo bash /home/pi/PhotoFrame_uninstall.sh
 # =============================================================================
 
-INSTALL_DIR="/home/pi/picframe"
-LOG_FILE="/home/pi/picframe_autoinstall.log"
-STATE_FILE="/home/pi/.picframe_install_state"
-SERVICE_NAME="picframe_autoinstall"
+INSTALL_DIR="/home/pi/PhotoFrame"
+LOG_FILE="/home/pi/PhotoFrame_autoinstall.log"
+STATE_FILE="/home/pi/.PhotoFrame_install_state"
+SERVICE_NAME="PhotoFrame_autoinstall"
 BASH_PROFILE="/home/pi/.bash_profile"
 
 log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $1"; }
@@ -16,12 +16,12 @@ log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $1"; }
 [ "$(id -u)" -ne 0 ] && echo "Run as root: sudo bash $0" && exit 1
 
 log "============================================================"
-log " PICFRAME UNINSTALLER"
+log " PHOTOFRAME UNINSTALLER"
 log "============================================================"
 
-# ---- Stop running picframe ----
-log "Stopping picframe process (if running)..."
-pkill -f "venv_picframe/bin/picframe" 2>/dev/null && log "  picframe stopped." || log "  picframe was not running."
+# ---- Stop running PhotoFrame ----
+log "Stopping PhotoFrame process (if running)..."
+pkill -f "venv_PhotoFrame/bin/PhotoFrame" 2>/dev/null && log "  PhotoFrame stopped." || log "  PhotoFrame was not running."
 sleep 1
 
 # ---- Remove installer service ----
@@ -71,7 +71,7 @@ SMBDEFAULT
 systemctl restart smbd nmbd 2>/dev/null || true
 log "  Samba config reset."
 
-# ---- Remove picframe install directory ----
+# ---- Remove PhotoFrame install directory ----
 log "Removing $INSTALL_DIR ..."
 if [ -d "$INSTALL_DIR" ]; then
     rm -rf "$INSTALL_DIR"
@@ -86,19 +86,19 @@ log "  Install log removed."
 
 # ---- Remove this script and autoinstall script ----
 log "Removing installer scripts..."
-rm -f /home/pi/picframe_autoinstall.sh
+rm -f /home/pi/PhotoFrame_autoinstall.sh
 log "  Scripts removed."
 
 log "============================================================"
 log " UNINSTALL COMPLETE"
 log "============================================================"
 log " Removed:"
-log "   - /home/pi/picframe/  (venv, data, config, logs)"
+log "   - /home/pi/PhotoFrame/  (venv, data, config, logs)"
 log "   - systemd service: $SERVICE_NAME"
 log "   - labwc autostart + rc.xml"
 log "   - labwc entry in .bash_profile"
 log "   - Boot mode restored to console B1 (login required)"
-log "   - Samba picframe share and user"
+log "   - Samba PhotoFrame share and user"
 log "   - Install log and state file"
 log ""
 log " NOT removed (system packages):"

@@ -3,8 +3,8 @@ import os
 import time
 import logging
 import threading
-from picframe import get_image_meta
-from picframe.video_streamer import VIDEO_EXTENSIONS, get_video_info
+from PhotoFrame import get_image_meta
+from PhotoFrame.video_streamer import VIDEO_EXTENSIONS, get_video_info
 
 
 class ImageCache:
@@ -672,4 +672,4 @@ class ImageCache:
 
 # If being executed (instead of imported), kick it off...
 if __name__ == "__main__":
-    cache = ImageCache(picture_dir='/home/pi/picframe/Pictures', follow_links=False, db_file='/home/pi/picframe/db.db3', geo_reverse=None, update_interval=2)
+    cache = ImageCache(picture_dir='/home/pi/PhotoFrame/Pictures', follow_links=False, db_file='/home/pi/PhotoFrame/db.db3', geo_reverse=None, update_interval=2)

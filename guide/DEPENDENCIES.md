@@ -1,4 +1,4 @@
-# Picframe Dependencies
+# PhotoFrame Dependencies
 
 Repository: https://github.com/NexArt-dot/Photo-Frame
 
@@ -54,7 +54,7 @@ This file summarizes system and Python dependencies used by the current installe
 
 ## Python Packages (pip)
 
-Defined in picframe/pyproject.toml:
+Defined in PhotoFrame/pyproject.toml:
 
 - Pillow>=10.2.0
 - defusedxml

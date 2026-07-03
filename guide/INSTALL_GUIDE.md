@@ -1,4 +1,4 @@
-# Picframe Installation Guide (Raspberry Pi OS Bookworm)
+# PhotoFrame Installation Guide (Raspberry Pi OS Bookworm)
 
 Repository: https://github.com/NexArt-dot/Photo-Frame
 
@@ -39,9 +39,9 @@ git clone --branch <BRANCH_NAME> https://github.com/NexArt-dot/Photo-Frame.git
 ## 3. Run the autoinstaller
 
 ```bash
-cd ~/Photo-Frame/picframe
-chmod +x picframe_autoinstall.sh
-sudo bash picframe_autoinstall.sh
+cd ~/Photo-Frame/PhotoFrame
+chmod +x PhotoFrame_autoinstall.sh
+sudo bash PhotoFrame_autoinstall.sh
 ```
 
 The installer is state-based and resumes automatically after reboot.
@@ -51,31 +51,31 @@ If the local source tree in your home directory is missing or incomplete, STATE 
 ## 3a. Override source repository or branch (optional)
 
 ```bash
-cd ~/Photo-Frame/picframe
+cd ~/Photo-Frame/PhotoFrame
 sudo GITHUB_REPO="https://github.com/NexArt-dot/Photo-Frame.git" \
 	GITHUB_BRANCH="main" \
-	bash picframe_autoinstall.sh
+	bash PhotoFrame_autoinstall.sh
+```
+
 ## 3b. Explicit user override (optional)
 
 If the installer is launched by root directly (without sudo context), set the target account explicitly:
 
 ```bash
-cd ~/Photo-Frame/picframe
-sudo PICFRAME_USER="<USER>" bash picframe_autoinstall.sh
+cd ~/Photo-Frame/PhotoFrame
+sudo PHOTOFRAME_USER="<USER>" bash PhotoFrame_autoinstall.sh
 ```
 
 You can also set Samba password explicitly:
 
 ```bash
-sudo PICFRAME_USER="<USER>" PICFRAME_SAMBA_PASSWORD="<SMB_PASSWORD>" bash picframe_autoinstall.sh
+sudo PHOTOFRAME_USER="<USER>" PHOTOFRAME_SAMBA_PASSWORD="<SMB_PASSWORD>" bash PhotoFrame_autoinstall.sh
 ```
 
 Default behavior:
 
-- PICFRAME_USER defaults to SUDO_USER
-- PICFRAME_SAMBA_PASSWORD defaults to PICFRAME_USER
-
-```
+- PHOTOFRAME_USER defaults to SUDO_USER
+- PHOTOFRAME_SAMBA_PASSWORD defaults to PHOTOFRAME_USER
 
 Use this mode for testing custom forks or non-default branches.
 
@@ -93,7 +93,7 @@ Use this mode for testing custom forks or non-default branches.
 Use SMB from Windows Explorer:
 
 ```text
-\\PHOTO-PI\picframe\Pictures
+\\PHOTO-PI\PhotoFrame\Pictures
 ```
 
 Credentials by default:
@@ -106,13 +106,13 @@ Credentials by default:
 Main configuration file:
 
 ```bash
-nano /home/pi/picframe/picframe_data/config/configuration.yaml
+nano /home/pi/PhotoFrame/PhotoFrame_data/config/configuration.yaml
 ```
 
 Common settings:
 
 ```yaml
-picture_dir: /home/pi/picframe/Pictures
+picture_dir: /home/pi/PhotoFrame/Pictures
 video_enable_audio: true
 ```
 
@@ -120,33 +120,33 @@ video_enable_audio: true
 
 ```bash
 # Check service status
-su - pi -c "XDG_RUNTIME_DIR=/run/user/1000 systemctl --user status picframe.service"
+su - pi -c "XDG_RUNTIME_DIR=/run/user/1000 systemctl --user status PhotoFrame.service"
 
 # Restart service
-su - pi -c "XDG_RUNTIME_DIR=/run/user/1000 systemctl --user restart picframe.service"
+su - pi -c "XDG_RUNTIME_DIR=/run/user/1000 systemctl --user restart PhotoFrame.service"
 
 # Follow logs
-tail -f /home/pi/picframe/picframe_logs/picframe_*.log
+tail -f /home/pi/PhotoFrame/PhotoFrame_logs/PhotoFrame_*.log
 
 # Installer log
-tail -f /home/pi/picframe_autoinstall.log
+tail -f /home/pi/PhotoFrame_autoinstall.log
 ```
 
 ## 8. Post-install directory layout
 
 ```text
 /home/pi/
-├── picframe/
+├── PhotoFrame/
 │   ├── Pictures/
-│   ├── picframe_data/
+│   ├── PhotoFrame_data/
 │   │   ├── config/
 │   │   ├── data/
 │   │   └── html/
-│   ├── picframe_logs/
-│   ├── venv_picframe/
-│   ├── start_picframe.sh
-│   └── start_picframe_service.sh
-└── picframe_autoinstall.log
+│   ├── PhotoFrame_logs/
+│   ├── venv_PhotoFrame/
+│   ├── start_PhotoFrame.sh
+│   └── start_PhotoFrame_service.sh
+└── PhotoFrame_autoinstall.log
 ```
 
 ## 9. Notes on 32-bit vs 64-bit

@@ -444,9 +444,9 @@ class KmeansNp:
 
 if __name__ == "__main__":
 
-    save_folder = '/home/pi/picframe/pic_save'
-    file1 = '/home/pi/picframe/Pictures/Sagelight/2011-01-22_12-05-18-10_edited.jpg'
-    file2 = '/home/pi/picframe/Pictures/Sagelight/2011-01-22_12-06-07-10_edited.jpg'
+    save_folder = '/home/pi/PhotoFrame/pic_save'
+    file1 = '/home/pi/PhotoFrame/Pictures/Sagelight/2011-01-22_12-05-18-10_edited.jpg'
+    file2 = '/home/pi/PhotoFrame/Pictures/Sagelight/2011-01-22_12-06-07-10_edited.jpg'
     image1 = Image.open(file1)
     image2 = Image.open(file2)
     images = (image1, image2)

@@ -1,4 +1,4 @@
-# Required Updates for picframe_autoinstall.sh
+# Required Updates for PhotoFrame_autoinstall.sh
 
 This document summarizes installer and runtime changes introduced across 2025-2026 sessions.
 
@@ -31,27 +31,27 @@ verify_packages \
 ### 2. Add sudoers rule for passwordless mount operations
 
 ```bash
-log "Configuring sudoers for picframe mount..."
-cat > /etc/sudoers.d/picframe-mount <<'SUDOEOF'
-# Allow picframe to mount/umount network shares without password
+log "Configuring sudoers for PhotoFrame mount..."
+cat > /etc/sudoers.d/PhotoFrame-mount <<'SUDOEOF'
+# Allow PhotoFrame to mount/umount network shares without password
 pi ALL=(ALL) NOPASSWD: /bin/mount, /bin/umount, /usr/bin/mount, /usr/bin/umount
 SUDOEOF
-chmod 0440 /etc/sudoers.d/picframe-mount
+chmod 0440 /etc/sudoers.d/PhotoFrame-mount
 ```
 
-## STATE 2 - Picframe Data Initialization
+## STATE 2 - PhotoFrame Data Initialization
 
 ### 3. Ensure admin.html is copied to runtime HTML data
 
 ```bash
-cp "$INSTALL_DIR/src/html/admin.html" "$INSTALL_DIR/picframe_data/html/admin.html"
+cp "$INSTALL_DIR/src/html/admin.html" "$INSTALL_DIR/PhotoFrame_data/html/admin.html"
 ```
 
 ### 4. Initialize shares.json
 
 ```bash
-echo '[]' > "$INSTALL_DIR/picframe_data/config/shares.json"
-chown pi:pi "$INSTALL_DIR/picframe_data/config/shares.json"
+echo '[]' > "$INSTALL_DIR/PhotoFrame_data/config/shares.json"
+chown pi:pi "$INSTALL_DIR/PhotoFrame_data/config/shares.json"
 ```
 
 ### 5. Create mountpoint root
@@ -65,26 +65,26 @@ chown pi:pi /home/pi/mnt
 
 Replace legacy direct autostart with a systemd user service and a wrapper script.
 
-### 6. Create start_picframe_service.sh
+### 6. Create start_PhotoFrame_service.sh
 
-The wrapper waits for the Wayland socket and re-mounts configured shares from shares.json before launching Picframe.
+The wrapper waits for the Wayland socket and re-mounts configured shares from shares.json before launching PhotoFrame.
 
 Key behavior:
 
 - Wait up to 30 seconds for WAYLAND_DISPLAY socket
 - Read and process SMB/NFS mounts from shares.json
-- Start Picframe with configuration.yaml
+- Start PhotoFrame with configuration.yaml
 
-### 7. Create picframe.service (user service)
+### 7. Create PhotoFrame.service (user service)
 
 ```ini
 [Unit]
-Description=PicFrame digital photo frame
+Description=PhotoFrame digital photo frame
 After=graphical-session.target
 
 [Service]
 Type=simple
-ExecStart=/home/pi/picframe/start_picframe_service.sh
+ExecStart=/home/pi/PhotoFrame/start_PhotoFrame_service.sh
 Restart=on-failure
 RestartSec=5
 
@@ -97,19 +97,19 @@ WantedBy=default.target
 ```bash
 loginctl enable-linger pi
 su - pi -c "XDG_RUNTIME_DIR=/run/user/1000 systemctl --user daemon-reload"
-su - pi -c "XDG_RUNTIME_DIR=/run/user/1000 systemctl --user enable picframe.service"
+su - pi -c "XDG_RUNTIME_DIR=/run/user/1000 systemctl --user enable PhotoFrame.service"
 ```
 
 ## New/Important Paths
 
 | Path | Purpose |
 |---|---|
-| /etc/sudoers.d/picframe-mount | Passwordless mount/umount permissions |
+| /etc/sudoers.d/PhotoFrame-mount | Passwordless mount/umount permissions |
 | /home/pi/mnt | Mountpoint root for network shares |
-| /home/pi/picframe/picframe_data/html/admin.html | Web admin page |
-| /home/pi/picframe/picframe_data/config/shares.json | Share definitions |
-| /home/pi/picframe/start_picframe_service.sh | Startup wrapper |
-| /home/pi/.config/systemd/user/picframe.service | User service |
+| /home/pi/PhotoFrame/PhotoFrame_data/html/admin.html | Web admin page |
+| /home/pi/PhotoFrame/PhotoFrame_data/config/shares.json | Share definitions |
+| /home/pi/PhotoFrame/start_PhotoFrame_service.sh | Startup wrapper |
+| /home/pi/.config/systemd/user/PhotoFrame.service | User service |
 
 ## Python Files Changed in This Workstream
 
@@ -133,7 +133,7 @@ viewer_display.py adds a protective downscale in texture load path before alloca
 Apply conservative defaults after configuration file creation:
 
 ```bash
-CFG="$INSTALL_DIR/picframe_data/config/configuration.yaml"
+CFG="$INSTALL_DIR/PhotoFrame_data/config/configuration.yaml"
 
 # Viewer
 sed -i 's/^\([[:space:]]*fps:[[:space:]]*\).*/\110/' "$CFG"
@@ -188,10 +188,10 @@ viewer_display.py sets edge alpha dynamically to avoid mirrored edge fill in thi
 
 ## Service Restart Note
 
-Picframe runs as a user service. Use:
+PhotoFrame runs as a user service. Use:
 
 ```bash
-su - pi -c "XDG_RUNTIME_DIR=/run/user/1000 systemctl --user restart picframe.service"
+su - pi -c "XDG_RUNTIME_DIR=/run/user/1000 systemctl --user restart PhotoFrame.service"
 ```
 
 Do not use system-level restart command for this unit.

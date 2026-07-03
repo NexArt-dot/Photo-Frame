@@ -1,4 +1,4 @@
-"""Controller of picframe."""
+"""Controller of PhotoFrame."""
 
 import logging
 import time
@@ -18,14 +18,14 @@ def make_date(txt):
 
 
 class Controller:
-    """Controller of picframe.
+    """Controller of PhotoFrame.
 
     Attributes
     ----------
     model : Model
-        model of picframe containing config and business logic
+        model of PhotoFrame containing config and business logic
     viewer : ViewerDisplay
-        viewer of picframe representing the display
+        viewer of PhotoFrame representing the display
 
     Methods
     -------
@@ -360,7 +360,7 @@ class Controller:
         self.__viewer.slideshow_start()
         # start http server
         if self.__http_config['use_http']:
-            from picframe import interface_http
+            from PhotoFrame import interface_http
             model_config = self.__model.get_model_config()
             self.__interface_http = interface_http.InterfaceHttp(
                                                                     self,
