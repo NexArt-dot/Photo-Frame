@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1"/>
+<title>PicFrame – Ovládání</title>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{--bg:#111827;--card:#1f2937;--border:#374151;--accent:#60a5fa;--text:#f3f4f6;--muted:#9ca3af;--ok:#34d399;--err:#f87171}
+body{font-family:system-ui,sans-serif;background:var(--bg);color:var(--text);min-height:100vh;font-size:15px}
+header{background:var(--card);border-bottom:1px solid var(--border);padding:12px 16px;display:flex;align-items:center;gap:10px;position:sticky;top:0;z-index:100}
+header h1{font-size:1.1rem;font-weight:700;flex:1}
+header a{color:var(--accent);font-size:0.82rem;text-decoration:none;white-space:nowrap}
+main{padding:12px 12px 24px}
+.preview{background:#000;border-radius:10px;overflow:hidden;margin-bottom:10px;text-align:center;min-height:160px;display:flex;align-items:center;justify-content:center}
+.preview img{max-width:100%;max-height:48vh;object-fit:contain}
+#fname{font-size:0.78rem;color:var(--muted);text-align:center;margin-bottom:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 8px}
+.controls{display:flex;gap:10px;justify-content:center;margin-bottom:14px}
+.btn{display:inline-flex;align-items:center;justify-content:center;padding:11px 20px;border:none;border-radius:8px;cursor:pointer;font-size:1rem;font-weight:600;transition:opacity .15s;min-width:54px}
+.btn:active{opacity:0.7}
+.btn-primary{background:var(--accent);color:#111}
+.btn-secondary{background:var(--card);border:1px solid var(--border);color:var(--text)}
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px;margin-bottom:12px;padding:12px 14px}
+.row{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+.row:last-child{margin-bottom:0}
+.row label{font-size:0.85rem;color:var(--muted)}
+.switch{position:relative;width:46px;height:26px;flex-shrink:0}
+.switch input{opacity:0;width:0;height:0}
+.slider{position:absolute;inset:0;background:#374151;border-radius:26px;cursor:pointer;transition:.2s}
+.slider::before{content:"";position:absolute;width:20px;height:20px;left:3px;bottom:3px;background:white;border-radius:50%;transition:.2s}
+input:checked+.slider{background:var(--accent)}
+input:checked+.slider::before{transform:translateX(20px)}
+input[type=range]{-webkit-appearance:none;height:4px;border-radius:4px;background:var(--border);width:100%;margin-top:6px;outline:none}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;height:20px;border-radius:50%;background:var(--accent);cursor:pointer}
+input[type=number]{width:70px;background:#111827;border:1px solid var(--border);border-radius:6px;color:var(--text);padding:5px 8px;font-size:0.85rem;-webkit-appearance:none;appearance:none}
+</style>
+</head>
+<body>
+<header>
+  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
+  <h1>PicFrame</h1>
+  <a href="/admin.html">Admin →</a>
+</header>
+
+<main>
+  <div class="preview">
+    <img id="preview-img" src="/current_image" alt="aktuální fotka"
+         onerror="this.style.display='none'" style="display:block"/>
+  </div>
+  <div id="fname"></div>
+
+  <div class="controls">
+    <button class="btn btn-secondary" onclick="doBack()" title="Předchozí">◀</button>
+    <button class="btn btn-primary" id="pause-btn" onclick="togglePause()" title="Pauza / Spustit">⏸</button>
+    <button class="btn btn-secondary" onclick="doNext()" title="Další">▶</button>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <label>Displej</label>
+      <label class="switch">
+        <input type="checkbox" id="disp-on" onchange="setDisplay(this.checked)"/>
+        <span class="slider"></span>
+      </label>
+    </div>
+    <div class="row" style="flex-direction:column;align-items:flex-start">
+      <label>Jas</label>
+      <input type="range" id="brightness" min="0" max="1" step="0.05"
+             oninput="setBrightness(this.value)"/>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <label>Prodleva zobrazení (s)</label>
+      <input type="number" id="time-delay" min="5" max="3600" step="5"
+             onchange="setDelay(this.value)"/>
+    </div>
+    <div class="row">
+      <label>Přechod (s)</label>
+      <input type="number" id="fade-time" min="0" max="30" step="0.5"
+             onchange="setFade(this.value)"/>
+    </div>
+  </div>
+</main>
+
+<script>
+let _state = {};
+
+async function refresh() {
+  try {
+    const r = await fetch('/?all');
+    _state = await r.json();
+    applyState(_state);
+  } catch(e) {}
+}
+
+function asBool(v) {
+  return v === true || v === 'true' || v === 'True';
+}
+
+function applyState(d) {
+  const paused = asBool(d.paused);
+  const btn = document.getElementById('pause-btn');
+  btn.textContent = paused ? '▶' : '⏸';
+  btn.title = paused ? 'Spustit' : 'Pozastavit';
+
+  const el = document.getElementById('disp-on');
+  el.checked = asBool(d.display_is_on);
+
+  if (d.brightness !== undefined)
+    document.getElementById('brightness').value = d.brightness;
+  if (d.time_delay !== undefined)
+    document.getElementById('time-delay').value = d.time_delay;
+  if (d.fade_time !== undefined)
+    document.getElementById('fade-time').value = d.fade_time;
+}
+
+function togglePause() {
+  const nowPaused = asBool(_state.paused);
+  _state.paused = !nowPaused;
+  applyState(_state);
+  fetch('/?paused=' + (!nowPaused)).then(() => { refreshPreview(); });
+}
+
+function doNext() {
+  fetch('/?next={}').then(() => setTimeout(refreshPreview, 1000));
+}
+
+function doBack() {
+  fetch('/?back={}').then(() => setTimeout(refreshPreview, 1000));
+}
+
+function setDisplay(on) { fetch('/?display_is_on=' + on); }
+function setBrightness(v) { fetch('/?brightness=' + parseFloat(v).toFixed(2)); }
+function setDelay(v) { fetch('/?time_delay=' + v); }
+function setFade(v) { fetch('/?fade_time=' + v); }
+
+function refreshPreview() {
+  const img = document.getElementById('preview-img');
+  img.src = '/current_image?' + Date.now();
+  img.style.display = 'block';
+  fetch('/?all').then(r => r.json()).then(d => {
+    const path = d.current_path || '';
+    const parts = path.split('/');
+    document.getElementById('fname').textContent = parts[parts.length - 1] || '';
+  }).catch(() => {});
+}
+
+refresh();
+setInterval(refresh, 12000);
+setInterval(refreshPreview, 20000);
+</script>
+</body>
+</html>

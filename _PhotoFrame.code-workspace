@@ -1,0 +1,19 @@
+{
+    "folders": [
+        {
+            "path": "."
+        }
+    ],
+    "settings": {
+        "sshfs.configs": [
+            {
+                "name": "photo-pi",
+                "host": "10.0.0.130",
+                "username": "pi",
+                "password": "pi",
+                "root": "/home/pi"
+            }
+        ],
+        "powershell.cwd": "_PhotoFrame"
+    }
+}

@@ -1,0 +1,1312 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1"/>
+<title>PicFrame Admin</title>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{--bg:#111827;--card:#1f2937;--border:#374151;--accent:#60a5fa;--text:#f3f4f6;--muted:#9ca3af;--ok:#34d399;--err:#f87171;--warn:#fbbf24}
+body{font-family:system-ui,sans-serif;background:var(--bg);color:var(--text);min-height:100vh;font-size:15px}
+header{background:var(--card);border-bottom:1px solid var(--border);padding:12px 16px;display:flex;align-items:center;gap:10px;position:sticky;top:0;z-index:100}
+header h1{font-size:1.1rem;font-weight:700;flex:1}
+header a{color:var(--accent);font-size:0.82rem;text-decoration:none;white-space:nowrap}
+
+/* Bottom nav for mobile */
+.bottom-nav{position:fixed;bottom:0;left:0;right:0;background:var(--card);border-top:1px solid var(--border);display:flex;z-index:100}
+.bottom-nav button{flex:1;background:none;border:none;color:var(--muted);padding:10px 4px 8px;font-size:0.7rem;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px;transition:color .15s}
+.bottom-nav button.active{color:var(--accent)}
+.bottom-nav button svg{width:20px;height:20px}
+.bottom-nav button span{font-size:0.65rem}
+
+main{padding:12px 12px 80px}
+.tab{display:none}.tab.active{display:block}
+
+/* Cards */
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px;margin-bottom:12px;overflow:hidden}
+.card-header{padding:12px 14px;font-size:0.85rem;font-weight:600;color:var(--accent);border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;cursor:pointer;user-select:none}
+.card-header .arrow{transition:transform .2s;font-size:0.75rem;color:var(--muted)}
+.card-body{padding:12px 14px}
+.card.collapsed .card-body{display:none}
+.card.collapsed .arrow{transform:rotate(-90deg)}
+
+/* Form rows */
+.row{display:flex;flex-direction:column;margin-bottom:14px}
+.row:last-child{margin-bottom:0}
+.row label{font-size:0.78rem;color:var(--muted);margin-bottom:4px;display:flex;justify-content:space-between;align-items:center}
+.row label .hint{font-size:0.7rem;color:#6b7280;font-style:italic}
+input[type=text],input[type=number],input[type=password],select,textarea{
+  width:100%;background:#111827;border:1px solid var(--border);border-radius:6px;
+  color:var(--text);padding:9px 10px;font-size:0.9rem;-webkit-appearance:none;appearance:none}
+input:focus,select:focus,textarea:focus{outline:2px solid var(--accent);border-color:transparent}
+option{background:#1f2937;color:#f3f4f6}
+textarea{font-family:monospace;font-size:0.8rem;min-height:300px;resize:vertical}
+
+/* Toggle switch */
+.toggle-row{display:flex;align-items:center;justify-content:space-between;padding:8px 0}
+.toggle-row label:not(.switch){font-size:0.9rem;color:var(--text);flex:1;padding-right:12px}
+.toggle-row .hint{font-size:0.75rem;color:var(--muted);display:block;margin-top:2px}
+.switch{position:relative;width:46px;height:26px;flex-shrink:0}
+.switch input{opacity:0;width:0;height:0}
+.slider{position:absolute;inset:0;background:#374151;border-radius:26px;cursor:pointer;transition:.2s}
+.slider::before{content:"";position:absolute;width:20px;height:20px;left:3px;bottom:3px;background:white;border-radius:50%;transition:.2s}
+input:checked+.slider{background:var(--accent)}
+input:checked+.slider::before{transform:translateX(20px)}
+
+/* Range */
+input[type=range]{-webkit-appearance:none;appearance:none;height:4px;border-radius:4px;background:var(--border);outline:none;padding:0;width:100%}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;height:20px;border-radius:50%;background:var(--accent);cursor:pointer}
+.range-row{display:flex;align-items:center;gap:8px}
+.range-row input{flex:1}
+.range-val{min-width:36px;text-align:right;font-size:0.82rem;color:var(--accent)}
+
+/* Buttons */
+.btn{display:inline-flex;align-items:center;gap:6px;padding:9px 16px;border:none;border-radius:7px;cursor:pointer;font-size:0.85rem;font-weight:500;transition:opacity .15s}
+.btn:active{opacity:0.7}
+.btn-primary{background:var(--accent);color:#111}
+.btn-success{background:#065f46;color:var(--ok)}
+.btn-danger{background:#450a0a;color:var(--err)}
+.btn-warn{background:#451a03;color:var(--warn)}
+.btn-full{width:100%;justify-content:center;padding:11px}
+.btn-sm{padding:6px 10px;font-size:0.78rem}
+.save-bar{position:sticky;bottom:72px;background:var(--bg);padding:8px 0;z-index:50}
+
+/* Toast */
+#toast{position:fixed;bottom:76px;left:50%;transform:translateX(-50%) translateY(20px);background:#1f2937;border:1px solid var(--border);border-radius:8px;padding:10px 16px;font-size:0.85rem;opacity:0;transition:opacity .3s,transform .3s;pointer-events:none;z-index:200;max-width:90vw;text-align:center}
+#toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+#toast.ok{border-color:var(--ok);color:var(--ok)}
+#toast.err{border-color:var(--err);color:var(--err)}
+
+/* Shares table */
+.share-item{background:#111827;border:1px solid var(--border);border-radius:8px;padding:10px 12px;margin-bottom:8px}
+.share-item .sh-name{font-weight:600;font-size:0.9rem}
+.share-item .sh-info{font-size:0.75rem;color:var(--muted);margin:3px 0 6px}
+.share-item .sh-actions{display:flex;gap:6px;flex-wrap:wrap}
+.badge-ok{background:#064e3b;color:var(--ok);padding:1px 7px;border-radius:10px;font-size:0.7rem;font-weight:600}
+.badge-off{background:#450a0a;color:var(--err);padding:1px 7px;border-radius:10px;font-size:0.7rem;font-weight:600}
+.section-title{font-size:0.72rem;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin:16px 0 8px}
+.toggle-row.kb-disabled,.row.kb-disabled{opacity:0.35;pointer-events:none}
+</style>
+</head>
+<body>
+
+<header>
+  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg>
+  <h1>PicFrame Admin</h1>
+  <a href="/">Ovládání →</a>
+</header>
+
+<div id="toast"></div>
+
+<main>
+
+<!-- ===== TAB: FOTKY ===== -->
+<div id="tab-photos" class="tab active">
+
+  <div class="card">
+    <div class="card-header" onclick="toggle(this)">🎲 Pořadí přehrávání <span class="arrow">▾</span></div>
+    <div class="card-body">
+      <div class="toggle-row">
+        <label>Náhodné pořadí <span class="hint">shuffle</span></label>
+        <label class="switch"><input type="checkbox" id="m-shuffle"/><span class="slider"></span></label>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <label>Řazení <span class="hint">sort_cols</span></label>
+        <select id="m-sort_cols">
+          <option value="fname ASC">Název A→Z</option>
+          <option value="fname DESC">Název Z→A</option>
+          <option value="exif_datetime ASC">Datum nejstarší</option>
+          <option value="exif_datetime DESC">Datum nejnovější</option>
+          <option value="last_modified DESC">Změněno nejnověji</option>
+        </select>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-header" onclick="toggle(this)">⏱ Časování <span class="arrow">▾</span></div>
+    <div class="card-body">
+      <div class="row">
+        <label>Doba zobrazení (s) <span class="hint">time_delay</span></label>
+        <input type="number" id="m-time_delay" min="1" max="3600" step="1"/>
+      </div>
+      <div class="row">
+        <label>Doba přechodu (s) <span class="hint">fade_time</span></label>
+        <input type="number" id="m-fade_time" min="0" max="30" step="0.5"/>
+      </div>
+      <div class="row">
+        <label>Interval skenování složky (s) <span class="hint">update_interval</span></label>
+        <input type="number" id="m-update_interval" min="10" max="3600" step="10"/>
+      </div>
+      <div class="row">
+        <label>Priorita nedávných fotek (dní) <span class="hint">recent_n – 0 = vypnuto</span></label>
+        <input type="number" id="m-recent_n" min="0" max="365" step="1"/>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-header" onclick="toggle(this)">🔍 Filtrování <span class="arrow">▾</span></div>
+    <div class="card-body">
+      <div class="row">
+        <label>Podsložka <span class="hint">subdirectory – prázdné = vše</span></label>
+        <input type="text" id="m-subdirectory" placeholder=""/>
+      </div>
+      <div class="row">
+        <label>Filtr místa <span class="hint">location_filter</span></label>
+        <input type="text" id="m-location_filter" placeholder=""/>
+      </div>
+      <div class="row">
+        <label>Filtr tagů <span class="hint">tags_filter</span></label>
+        <input type="text" id="m-tags_filter" placeholder=""/>
+      </div>
+      <div class="toggle-row" style="margin-top:8px">
+        <label>Párovat portréty <span class="hint">portrait_pairs</span></label>
+        <label class="switch"><input type="checkbox" id="m-portrait_pairs"/><span class="slider"></span></label>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <label>Přemíchat po N průchodech <span class="hint">reshuffle_num</span></label>
+        <input type="number" id="m-reshuffle_num" min="1" max="100" step="1"/>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-header" onclick="toggle(this)">🌍 Geolokace <span class="arrow">▾</span></div>
+    <div class="card-body">
+      <div class="toggle-row">
+        <label>Načítat GPS polohu fotek <span class="hint">load_geoloc</span></label>
+        <label class="switch"><input type="checkbox" id="m-load_geoloc"/><span class="slider"></span></label>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <label>E-mail pro Nominatim API <span class="hint">geo_key</span></label>
+        <input type="text" id="m-geo_key" placeholder="vas@email.cz"/>
+      </div>
+      <div class="row">
+        <label>Locale <span class="hint">locale</span></label>
+        <input type="text" id="m-locale" placeholder="cs_CZ.UTF-8"/>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-header" onclick="toggle(this)">⬆ Nahrát fotky / videa <span class="arrow">▾</span></div>
+    <div class="card-body">
+      <div class="row">
+        <label>Cílová podsložka <span class="hint">prázdné = kořen složky fotek</span></label>
+        <input type="text" id="up-subdir" placeholder="napr. cestovani/2026"/>
+      </div>
+      <div id="up-dropzone"
+           ondragover="event.preventDefault();this.style.borderColor='var(--accent)'"
+           ondragleave="this.style.borderColor='var(--border)'"
+           ondrop="event.preventDefault();this.style.borderColor='var(--border)';uploadFiles(event.dataTransfer.files)"
+           style="border:2px dashed var(--border);border-radius:8px;padding:24px;text-align:center;margin-bottom:10px;transition:border-color .2s">
+        <p style="color:var(--muted);font-size:0.85rem;margin-bottom:10px">Přetáhněte soubory sem</p>
+        <label class="btn btn-primary" style="cursor:pointer" for="up-input">Vybrat soubory</label>
+        <input type="file" id="up-input" multiple
+               accept=".jpg,.jpeg,.png,.gif,.bmp,.webp,.tiff,.heic,.heif,.mp4,.mkv,.mov,.avi,.webm,.m4v"
+               style="display:none" onchange="uploadFiles(this.files)"/>
+      </div>
+      <div id="up-list"></div>
+      <div style="margin-top:12px;border-top:1px solid var(--border);padding-top:10px">
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
+          <span style="font-size:0.8rem;font-weight:600;color:var(--text);flex:1">📁 Nahráné soubory</span>
+          <button class="btn btn-sm" onclick="loadUploaded(_upPath)" style="padding:3px 10px;font-size:0.75rem">🔄 Obnovit</button>
+        </div>
+        <div id="up-breadcrumb" style="font-size:0.75rem;color:var(--muted);margin-bottom:6px"></div>
+        <div id="up-browser" style="font-size:0.82rem"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="save-bar">
+    <button class="btn btn-primary" style="display:block;margin-left:auto" onclick="savePhotos()">💾 Uložit nastavení fotek</button>
+  </div>
+</div>
+
+<!-- ===== TAB: VZHLED ===== -->
+<div id="tab-look" class="tab">
+
+  <div class="card">
+    <div class="card-header" onclick="toggle(this)">🖼 Zobrazení obrazu <span class="arrow">▾</span></div>
+    <div class="card-body">
+      <div class="toggle-row" id="row-fit">
+        <label>Přizpůsobit (celý obraz viditelný) <span class="hint">fit</span></label>
+        <label class="switch"><input type="checkbox" id="v-fit"/><span class="slider"></span></label>
+      </div>
+      <div class="toggle-row" id="row-blur_edges">
+        <label>Rozmazané okraje <span class="hint">blur_edges</span></label>
+        <label class="switch"><input type="checkbox" id="v-blur_edges"/><span class="slider"></span></label>
+      </div>
+      <div class="toggle-row" id="row-kenburns">
+        <label>Ken Burns efekt <span class="hint">kenburns</span></label>
+        <label class="switch"><input type="checkbox" id="v-kenburns" onchange="updateKenburnsUI()"/><span class="slider"></span></label>
+      </div>
+      <div class="toggle-row" id="row-mat_images">
+        <label>Paspartu (mat) <span class="hint">mat_images</span></label>
+        <label class="switch"><input type="checkbox" id="v-mat_images" onchange="updateMatUI()"/><span class="slider"></span></label>
+      </div>
+      <div class="row kb-disabled" id="row-mat_type" style="margin-top:8px">
+        <label>Styl pasparty <span class="hint">mat_type</span></label>
+        <select id="v-mat_type">
+          <option value="random">Náhodný</option>
+          <option value="float">Float</option>
+          <option value="float_polaroid">Float polaroid</option>
+          <option value="float_color_wrap">Float color wrap</option>
+          <option value="single_bevel">Zkosení</option>
+        </select>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <label>Typ přechodu <span class="hint">blend_type</span></label>
+        <select id="v-blend_type">
+          <option value="blend">Prolnutí (blend)</option>
+          <option value="burn">Vypálení (burn)</option>
+          <option value="bump">Bump</option>
+        </select>
+      </div>
+      <div class="row">
+        <label>Snímků za sekundu <span class="hint">fps</span></label>
+        <input type="number" id="v-fps" min="1" max="60" step="1"/>
+      </div>
+      <div class="toggle-row" style="margin-top:8px">
+        <label>
+          Vysoké rozlišení textur (pro RPi s více RAM)
+          <span class="hint">allow_full_res_textures</span>
+        </label>
+        <label class="switch"><input type="checkbox" id="v-allow_full_res_textures"/><span class="slider"></span></label>
+      </div>
+      <div class="toggle-row" style="margin-top:8px">
+        <label>Video přizpůsobit displej <span class="hint">video_fit_display</span></label>
+        <label class="switch"><input type="checkbox" id="v-video_fit_display"/><span class="slider"></span></label>
+      </div>
+      <div class="toggle-row">
+        <label>Zvuk videa <span class="hint">video_enable_audio</span></label>
+        <label class="switch"><input type="checkbox" id="v-video_enable_audio"/><span class="slider"></span></label>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <label>Rozmazání okrajů – intenzita <span class="hint">blur_amount</span></label>
+        <input type="number" id="v-blur_amount" min="0" max="100" step="1"/>
+      </div>
+      <div class="row">
+        <label>Rozmazání okrajů – zoom <span class="hint">blur_zoom</span></label>
+        <input type="number" id="v-blur_zoom" min="1.0" max="3.0" step="0.1"/>
+      </div>
+      <div class="row">
+        <label>Barva pozadí <span class="hint">background</span></label>
+        <input type="color" id="v-background" style="width:60px;height:34px;padding:2px;border:1px solid var(--border);border-radius:6px;background:var(--surface);cursor:pointer"/>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-header" onclick="toggle(this)">💬 Text nad fotkami <span class="arrow">▾</span></div>
+    <div class="card-body">
+      <div class="row">
+        <label>Zobrazit info <span class="hint">show_text – slova: name date folder location title caption</span></label>
+        <input type="text" id="v-show_text" placeholder="name folder date"/>
+      </div>
+      <div class="row">
+        <label>Formát data <span class="hint">show_text_fm – strftime</span></label>
+        <input type="text" id="v-show_text_fm" placeholder="%b %d, %Y"/>
+      </div>
+      <div class="row">
+        <label>Doba zobrazení textu (s) <span class="hint">show_text_tm</span></label>
+        <input type="number" id="v-show_text_tm" min="0" max="120" step="1"/>
+      </div>
+      <div class="row">
+        <label>Velikost textu (px) <span class="hint">show_text_sz</span></label>
+        <input type="number" id="v-show_text_sz" min="8" max="120" step="2"/>
+      </div>
+      <div class="row">
+        <label>Zarovnání textu <span class="hint">text_justify</span></label>
+        <select id="v-text_justify">
+          <option value="L">Vlevo</option>
+          <option value="C">Střed</option>
+          <option value="R">Vpravo</option>
+        </select>
+      </div>
+      <div class="row">
+        <label>Průhlednost textu <span class="hint">text_opacity</span></label>
+        <div class="range-row">
+          <input type="range" id="v-text_opacity" min="0" max="1" step="0.05" oninput="document.getElementById('v-text_opacity-v').textContent=parseFloat(this.value).toFixed(2)"/>
+          <span class="range-val" id="v-text_opacity-v">0.70</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-header" onclick="toggle(this)">🕐 Hodiny <span class="arrow">▾</span></div>
+    <div class="card-body">
+      <div class="toggle-row">
+        <label>Zobrazit hodiny <span class="hint">show_clock</span></label>
+        <label class="switch"><input type="checkbox" id="v-show_clock"/><span class="slider"></span></label>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <label>Formát hodin <span class="hint">clock_format – strftime</span></label>
+        <input type="text" id="v-clock_format" placeholder="%-H:%M:%S"/>
+      </div>
+      <div class="row">
+        <label>Velikost hodin (px) <span class="hint">clock_text_sz</span></label>
+        <input type="number" id="v-clock_text_sz" min="10" max="200" step="2"/>
+      </div>
+      <div class="row">
+        <label>Poloha hodin <span class="hint">clock_top_bottom</span></label>
+        <select id="v-clock_top_bottom">
+          <option value="T">Nahoře</option>
+          <option value="B">Dole</option>
+        </select>
+      </div>
+      <div class="row">
+        <label>Zarovnání hodin <span class="hint">clock_justify</span></label>
+        <select id="v-clock_justify">
+          <option value="L">Vlevo</option>
+          <option value="C">Střed</option>
+          <option value="R">Vpravo</option>
+        </select>
+      </div>
+      <div class="row">
+        <label>Průhlednost hodin <span class="hint">clock_opacity</span></label>
+        <div class="range-row">
+          <input type="range" id="v-clock_opacity" min="0" max="1" step="0.05" oninput="document.getElementById('v-clock_opacity-v').textContent=parseFloat(this.value).toFixed(2)"/>
+          <span class="range-val" id="v-clock_opacity-v">0.50</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="save-bar">
+    <button class="btn btn-primary" style="display:block;margin-left:auto" onclick="saveLook()">💾 Uložit nastavení vzhledu</button>
+  </div>
+</div>
+
+<!-- ===== TAB: SDÍLENÍ ===== -->
+<div id="tab-shares" class="tab">
+
+  <div id="shares-list"></div>
+
+  <div class="card">
+    <div class="card-header" onclick="toggle(this)">➕ Přidat síťové sdílení <span class="arrow">▾</span></div>
+    <div class="card-body">
+      <div class="row">
+        <label>ID <span class="hint">jen písmena/číslice/pomlčka</span></label>
+        <input type="text" id="s-id" placeholder="nasfotky"/>
+      </div>
+      <div class="row">
+        <label>Typ</label>
+        <select id="s-type" onchange="toggleShareFields()">
+          <option value="smb">SMB / Windows Share (CIFS)</option>
+          <option value="nfs">NFS</option>
+        </select>
+      </div>
+      <div class="row">
+        <label>Server (IP nebo hostname)</label>
+        <input type="text" id="s-host" placeholder="192.168.1.100" inputmode="url"/>
+      </div>
+      <div class="row">
+        <label id="s-share-label">Název sdílení na serveru</label>
+        <input type="text" id="s-share" placeholder="Fotky"/>
+      </div>
+      <div id="s-smb-fields">
+        <div class="row">
+          <label>Uživatelské jméno <span class="hint">prázdné = anonymní přihlášení</span></label>
+          <input type="text" id="s-user" autocomplete="username"/>
+        </div>
+        <div class="row">
+          <label>Heslo</label>
+          <input type="password" id="s-pass" autocomplete="current-password"/>
+        </div>
+      </div>
+      <div class="row">
+        <label>Další možnosti mount <span class="hint">např. vers=3.0,ro</span></label>
+        <input type="text" id="s-opts" placeholder=""/>
+      </div>
+      <button class="btn btn-primary" style="display:block;margin-left:auto;margin-top:4px" onclick="addShare()">💾 Uložit sdílení</button>
+      <div id="share-add-msg" style="margin-top:8px;font-size:0.85rem"></div>
+    </div>
+  </div>
+
+  <div style="font-size:0.72rem;color:#4b5563;padding:4px 2px 4px">
+    Vyžaduje: <code>pi ALL=(ALL) NOPASSWD: /bin/mount, /bin/umount</code> v <code>/etc/sudoers.d/picframe-mount</code>
+  </div>
+</div>
+
+<!-- ===== FOLDER BROWSER MODAL ===== -->
+<div id="browser-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:300;overflow-y:auto">
+  <div style="background:var(--card);margin:20px auto;max-width:560px;border-radius:12px;border:1px solid var(--border);overflow:hidden">
+    <div style="padding:14px 16px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:10px">
+      <span id="browser-title" style="font-weight:600;flex:1;font-size:0.95rem"></span>
+      <button onclick="closeBrowser()" style="background:none;border:none;color:var(--muted);font-size:1.2rem;cursor:pointer">✕</button>
+    </div>
+    <div id="browser-breadcrumb" style="padding:8px 16px;font-size:0.8rem;color:var(--muted);border-bottom:1px solid var(--border);min-height:32px"></div>
+    <div id="browser-list" style="padding:8px 0;max-height:55vh;overflow-y:auto"></div>
+    <div style="padding:12px 16px;border-top:1px solid var(--border);display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      <span id="browser-sel-count" style="font-size:0.8rem;color:var(--muted);flex:1"></span>
+      <button class="btn btn-warn btn-sm" onclick="browserSelectAll()">Vybrat vše</button>
+      <button class="btn btn-primary" onclick="saveFolderSelection()">💾 Uložit výběr</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== TAB: SYSTÉM ===== -->
+<div id="tab-system" class="tab">
+
+  <div class="card">
+    <div class="card-header">🔄 Akce</div>
+    <div class="card-body" style="display:flex;flex-direction:row;gap:10px">
+      <button class="btn btn-warn" style="flex:1" onclick="doRestart()">↺ Restartovat PicFrame</button>
+      <button class="btn btn-success" style="flex:1" onclick="doRescan()">🔍 Znovu načíst fotky</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-header" onclick="toggle(this)">🔒 Přístup k webovému rozhraní <span class="arrow">▾</span></div>
+    <div class="card-body">
+      <div class="toggle-row">
+        <label>Vyžadovat přihlášení <span class="hint">auth</span></label>
+        <label class="switch"><input type="checkbox" id="h-auth"/><span class="slider"></span></label>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <label>Uživatelské jméno <span class="hint">username</span></label>
+        <input type="text" id="h-username" autocomplete="username"/>
+      </div>
+      <div class="row">
+        <label>Heslo <span class="hint">password – prázdné = nezměnit</span></label>
+        <input type="password" id="h-password" autocomplete="new-password" placeholder="(nezměněno)"/>
+      </div>
+      <div style="margin-top:12px;display:flex;justify-content:flex-end">
+        <button class="btn btn-primary" onclick="saveAuth()">💾 Uložit přihlašovací údaje</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-header" onclick="toggle(this)">📋 Log <span class="arrow">▾</span></div>
+    <div class="card-body">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;gap:8px">
+        <label style="font-size:0.85rem;white-space:nowrap">Úroveň logu</label>
+        <select id="log-level" onchange="setLogLevel(this.value)" style="flex:1;max-width:140px">
+          <option value="DEBUG">DEBUG</option>
+          <option value="INFO">INFO</option>
+          <option value="WARNING">WARNING</option>
+          <option value="ERROR">ERROR</option>
+          <option value="CRITICAL">vypnuto</option>
+        </select>
+        <div style="display:flex;gap:8px">
+          <button class="btn btn-accent btn-sm" onclick="loadLog()">🔄 Obnovit</button>
+          <button class="btn btn-danger btn-sm" onclick="clearLog()">🗑 Smazat</button>
+        </div>
+      </div>
+      <pre id="log-content" style="background:#0d1117;border:1px solid var(--border);border-radius:6px;
+        padding:10px;font-size:0.7rem;line-height:1.45;max-height:55vh;overflow-y:auto;
+        white-space:pre-wrap;word-break:break-all;color:#d1d5db">…</pre>
+    </div>
+  </div>
+
+</div>
+
+<!-- === NETWORK TAB === -->
+<div id="tab-network" class="tab">
+
+  <div class="card">
+    <div class="card-header">📡 Stav sítě</div>
+    <div class="card-body">
+      <p style="font-size:0.85rem;color:var(--muted);margin-bottom:8px">Aktuální IP adresa</p>
+      <div id="net-current-ip" style="font-size:1.5rem;font-weight:700;color:var(--accent);letter-spacing:1px">…</div>
+      <p id="net-backend" style="font-size:0.72rem;color:var(--muted);margin-top:4px"></p>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-header" onclick="toggle(this)">🔌 Kabelová síť (eth0) <span class="arrow">▾</span></div>
+    <div class="card-body">
+      <label style="font-size:0.85rem">Režim</label>
+      <select id="net-eth-mode" onchange="netEthModeChange()" style="width:100%;padding:8px;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:6px;margin:6px 0 10px">
+        <option value="dhcp">DHCP (automaticky)</option>
+        <option value="static">Pevná IP adresa</option>
+      </select>
+      <div id="net-static-fields" style="display:none">
+        <label style="font-size:0.85rem">IP adresa</label>
+        <input id="net-eth-ip" placeholder="192.168.1.100" style="width:100%;box-sizing:border-box;padding:8px;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:6px;margin:4px 0 8px">
+        <label style="font-size:0.85rem">Maska sítě (prefix)</label>
+        <select id="net-eth-prefix" style="width:100%;padding:8px;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:6px;margin:4px 0 8px">
+          <option value="24">/24 – 255.255.255.0</option>
+          <option value="16">/16 – 255.255.0.0</option>
+          <option value="8">/8 – 255.0.0.0</option>
+          <option value="25">/25 – 255.255.255.128</option>
+        </select>
+        <label style="font-size:0.85rem">Výchozí brána</label>
+        <input id="net-eth-gw" placeholder="192.168.1.1" style="width:100%;box-sizing:border-box;padding:8px;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:6px;margin:4px 0 8px">
+        <label style="font-size:0.85rem">DNS servery</label>
+        <input id="net-eth-dns" placeholder="8.8.8.8 8.8.4.4" style="width:100%;box-sizing:border-box;padding:8px;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:6px;margin:4px 0 8px">
+      </div>
+      <button class="btn btn-primary" style="display:block;margin-left:auto" onclick="applyEth()">💾 Použít</button>
+      <div id="net-eth-msg" style="margin-top:6px;font-size:0.82rem"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-header" onclick="toggle(this)">📶 WiFi <span class="arrow">▾</span></div>
+    <div class="card-body">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">
+        <span style="font-size:0.85rem">WiFi rozhraní</span>
+        <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+          <span id="net-wifi-state-label" style="font-size:0.8rem;color:var(--muted)">…</span>
+          <div style="position:relative;width:44px;height:24px" onclick="toggleWifi()">
+            <input type="checkbox" id="net-wifi-enabled" style="opacity:0;width:0;height:0;position:absolute">
+            <div id="net-wifi-track" style="position:absolute;inset:0;background:var(--border);border-radius:12px;transition:.2s"></div>
+            <div id="net-wifi-thumb" style="position:absolute;top:3px;left:3px;width:18px;height:18px;background:#fff;border-radius:50%;transition:.2s"></div>
+          </div>
+        </label>
+      </div>
+      <p style="font-size:0.82rem;color:var(--muted)">Připojeno: <span id="net-wifi-ssid" style="color:var(--ok)">…</span></p>
+      <label style="font-size:0.85rem;margin-top:8px;display:block">Dostupné sítě</label>
+      <select id="net-wifi-list" style="width:100%;padding:8px;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:6px;margin:6px 0 10px" onchange="netWifiSelect()">
+        <option value="">– vyberte –</option>
+      </select>
+      <label style="font-size:0.85rem">Heslo (WPA2)</label>
+      <input id="net-wifi-pass" type="password" placeholder="Heslo WiFi" style="width:100%;box-sizing:border-box;padding:8px;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:6px;margin:4px 0 10px">
+      <div style="display:flex;gap:8px">
+        <button class="btn btn-accent btn-sm" onclick="scanWifi()">🔄 Obnovit</button>
+        <button class="btn btn-success" style="flex:1" onclick="connectWifi()">🔗 Připojit</button>
+      </div>
+      <div id="net-wifi-msg" style="margin-top:6px;font-size:0.82rem"></div>
+    </div>
+  </div>
+
+</div>
+
+
+<!-- === SCHEDULE TAB === -->
+<div id="tab-schedule" class="tab">
+
+  <div class="card">
+    <div class="card-header">⏰ Plánované zapínání/vypínání</div>
+    <div class="card-body">
+      <div class="toggle-row" style="margin-top:4px">
+        <span style="font-weight:600;font-size:0.9rem;color:var(--accent)">Pracovní dny (Po–Pá)</span>
+        <label class="switch" style="margin:0"><input type="checkbox" id="sched-wd-enabled" onchange="schedToggle('wd')"/><span class="slider"></span></label>
+      </div>
+      <div id="sched-wd-times">
+        <div class="row" style="margin-top:8px">
+          <label>Zapnout v</label>
+          <input type="time" id="sched-wd-on" style="max-width:120px"/>
+        </div>
+        <div class="row" style="margin-top:8px">
+          <label>Vypnout v</label>
+          <input type="time" id="sched-wd-off" style="max-width:120px"/>
+        </div>
+      </div>
+      <div class="toggle-row" style="margin-top:14px">
+        <span style="font-weight:600;font-size:0.9rem;color:var(--accent)">Víkend (So–Ne)</span>
+        <label class="switch" style="margin:0"><input type="checkbox" id="sched-we-enabled" onchange="schedToggle('we')"/><span class="slider"></span></label>
+      </div>
+      <div id="sched-we-times">
+        <div class="row" style="margin-top:8px">
+          <label>Zapnout v</label>
+          <input type="time" id="sched-we-on" style="max-width:120px"/>
+        </div>
+        <div class="row" style="margin-top:8px">
+          <label>Vypnout v</label>
+          <input type="time" id="sched-we-off" style="max-width:120px"/>
+        </div>
+      </div>
+      <div style="margin-top:16px;display:flex;justify-content:flex-end">
+        <button class="btn btn-primary" onclick="saveSchedule()">💾 Uložit plán</button>
+      </div>
+      <div id="sched-msg" style="margin-top:8px;font-size:0.82rem"></div>
+    </div>
+  </div>
+
+</div>
+
+</main>
+
+<!-- Bottom navigation -->
+<nav class="bottom-nav">
+  <button class="active" onclick="showTab('photos',this)">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
+    <span>Fotky</span>
+  </button>
+  <button onclick="showTab('look',this)">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
+    <span>Vzhled</span>
+  </button>
+  <button onclick="showTab('shares',this)">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20h16M4 4h16M9 4v16M15 4v16"/></svg>
+    <span>Sdílení</span>
+  </button>
+  <button onclick="showTab('network',this)">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="20" r="2"/><circle cx="4" cy="8" r="2"/><circle cx="20" cy="8" r="2"/><path d="M12 18v-4M6 10l6 4 6-4"/></svg>
+    <span>Síť</span>
+  </button>
+  <button onclick="showTab('system',this)">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.07 4.93A10 10 0 0 0 6.99 3.34L8 6M4.93 19.07A10 10 0 0 0 17.01 20.66L16 18M20.66 17L18 16M3.34 7L6 8"/></svg>
+    <span>Systém</span>
+  </button>
+  <button onclick="showTab('schedule',this)">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+    <span>Plán</span>
+  </button>
+</nav>
+
+<script>
+// ---- Config cache ----
+let CFG = {};
+let _upPath = '';
+
+// ---- Init ----
+loadConfig();
+loadUploaded('');
+
+function loadConfig() {
+  fetch('/api/config/parsed').then(r => r.json()).then(cfg => {
+    CFG = cfg;
+    populate(cfg);
+  }).catch(e => toast('Chyba načítání: ' + e, 'err'));
+}
+
+function populate(cfg) {
+  const m = cfg.model || {}, v = cfg.viewer || {}, h = cfg.http || {};
+  // Photos
+  setCheck('m-shuffle', !!m.shuffle);
+  setSelect('m-sort_cols', m.sort_cols || 'fname ASC');
+  setVal('m-time_delay', m.time_delay ?? 10);
+  setVal('m-fade_time', m.fade_time ?? 3);
+  setVal('m-update_interval', m.update_interval ?? 300);
+  setVal('m-recent_n', m.recent_n ?? 0);
+  setVal('m-subdirectory', m.subdirectory || '');
+  setVal('m-location_filter', m.location_filter || '');
+  setVal('m-tags_filter', m.tags_filter || '');
+  setCheck('m-portrait_pairs', !!m.portrait_pairs);
+  setVal('m-reshuffle_num', m.reshuffle_num ?? 1);
+  setCheck('m-load_geoloc', !!m.load_geoloc);
+  setVal('m-geo_key', m.geo_key || '');
+  setVal('m-locale', m.locale || '');
+  // Look
+  setCheck('v-fit', !!v.fit);
+  setCheck('v-blur_edges', !!v.blur_edges);
+  setCheck('v-kenburns', !!v.kenburns);
+  updateKenburnsUI();
+  setCheck('v-mat_images', v.mat_images === true || v.mat_images === 1);
+  updateMatUI();
+  setSelect('v-mat_type', v.mat_type || 'random');
+  setSelect('v-blend_type', v.blend_type || 'blend');
+  setVal('v-fps', v.fps ?? 20);
+  setCheck('v-allow_full_res_textures', !!v.allow_full_res_textures);
+  setCheck('v-video_fit_display', !!v.video_fit_display);
+  setCheck('v-video_enable_audio', !!v.video_enable_audio);
+  setVal('v-blur_amount', v.blur_amount ?? 10);
+  setVal('v-blur_zoom', v.blur_zoom ?? 1.0);
+  const bg = v.background;
+  if (bg && bg.length >= 3) setVal('v-background', rgbToHex(bg[0], bg[1], bg[2]));
+  setVal('v-show_text', v.show_text || '');
+  setVal('v-show_text_fm', v.show_text_fm || '');
+  setVal('v-show_text_tm', v.show_text_tm ?? 20);
+  setVal('v-show_text_sz', v.show_text_sz ?? 20);
+  setSelect('v-text_justify', v.text_justify || 'C');
+  setRange('v-text_opacity', v.text_opacity ?? 0.7);
+  setCheck('v-show_clock', !!v.show_clock);
+  setVal('v-clock_format', v.clock_format || '%-H:%M:%S');
+  setVal('v-clock_text_sz', v.clock_text_sz ?? 40);
+  setSelect('v-clock_top_bottom', v.clock_top_bottom || 'T');
+  setSelect('v-clock_justify', v.clock_justify || 'R');
+  setRange('v-clock_opacity', v.clock_opacity ?? 0.5);
+  // Auth
+  setCheck('h-auth', !!h.auth);
+  setVal('h-username', h.username || '');
+}
+
+function setVal(id, v) { const el = document.getElementById(id); if (el) el.value = v; }
+function setCheck(id, v) { const el = document.getElementById(id); if (el) el.checked = v; }
+function setSelect(id, v) { const el = document.getElementById(id); if (el) el.value = v; }
+function setRange(id, v) {
+  const el = document.getElementById(id);
+  if (el) { el.value = v; const disp = document.getElementById(id+'-v'); if (disp) disp.textContent = parseFloat(v).toFixed(2); }
+}
+function rgbToHex(r, g, b) {
+  const h = x => Math.round(x * 255).toString(16).padStart(2, '0');
+  return '#' + h(r) + h(g) + h(b);
+}
+function hexToRgb(hex) {
+  const r = parseInt(hex.slice(1,3),16)/255, g = parseInt(hex.slice(3,5),16)/255, b = parseInt(hex.slice(5,7),16)/255;
+  return [Math.round(r*100)/100, Math.round(g*100)/100, Math.round(b*100)/100];
+}
+
+// ---- Save ----
+function savePhotos() {
+  const data = { model: {
+    shuffle: gc('m-shuffle'),
+    sort_cols: gv('m-sort_cols'),
+    time_delay: parseFloat(gv('m-time_delay')),
+    fade_time: parseFloat(gv('m-fade_time')),
+    update_interval: parseFloat(gv('m-update_interval')),
+    recent_n: parseInt(gv('m-recent_n')),
+    subdirectory: gv('m-subdirectory'),
+    location_filter: gv('m-location_filter'),
+    tags_filter: gv('m-tags_filter'),
+    portrait_pairs: gc('m-portrait_pairs'),
+    reshuffle_num: parseInt(gv('m-reshuffle_num')),
+    load_geoloc: gc('m-load_geoloc'),
+    geo_key: gv('m-geo_key'),
+    locale: gv('m-locale'),
+  }};
+  postConfig(data);
+}
+
+function saveLook() {
+  const bgHex = gv('v-background');
+  const bg = bgHex ? [...hexToRgb(bgHex), 1.0] : undefined;
+  const data = { viewer: {
+    fit: gc('v-fit'),
+    blur_edges: gc('v-blur_edges'),
+    kenburns: gc('v-kenburns'),
+    mat_images: gc('v-mat_images'),
+    mat_type: gv('v-mat_type') || null,
+    blend_type: gv('v-blend_type'),
+    fps: parseFloat(gv('v-fps')),
+    allow_full_res_textures: gc('v-allow_full_res_textures'),
+    video_fit_display: gc('v-video_fit_display'),
+    video_enable_audio: gc('v-video_enable_audio'),
+    blur_amount: parseInt(gv('v-blur_amount')),
+    blur_zoom: parseFloat(gv('v-blur_zoom')),
+    ...(bg && { background: bg }),
+    show_text: gv('v-show_text'),
+    show_text_fm: gv('v-show_text_fm'),
+    show_text_tm: parseFloat(gv('v-show_text_tm')),
+    show_text_sz: parseInt(gv('v-show_text_sz')),
+    text_justify: gv('v-text_justify'),
+    text_opacity: parseFloat(gv('v-text_opacity')),
+    show_clock: gc('v-show_clock'),
+    clock_format: gv('v-clock_format'),
+    clock_text_sz: parseInt(gv('v-clock_text_sz')),
+    clock_top_bottom: gv('v-clock_top_bottom'),
+    clock_justify: gv('v-clock_justify'),
+    clock_opacity: parseFloat(gv('v-clock_opacity')),
+  }};
+  postConfig(data);
+}
+
+function saveAuth() {
+  const pwd = gv('h-password');
+  const data = { http: {
+    auth: gc('h-auth'),
+    username: gv('h-username'),
+    ...(pwd && { password: pwd }),
+  }};
+  postConfig(data);
+}
+
+function postConfig(data) {
+  fetch('/api/config/parsed', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data) })
+    .then(r => r.json()).then(d => toast(d.message || d.error, d.ok ? 'ok' : 'err'))
+    .catch(e => toast('Chyba: '+e, 'err'));
+}
+
+function gv(id) { return document.getElementById(id)?.value ?? ''; }
+function gc(id) { return !!document.getElementById(id)?.checked; }
+function updateKenburnsUI() {
+  const on = gc('v-kenburns');
+  const rows = ['row-fit', 'row-blur_edges', 'row-mat_images'];
+  const checks = ['v-fit', 'v-blur_edges', 'v-mat_images'];
+  if (on) {
+    checks.forEach(id => { const el = document.getElementById(id); if (el) el.checked = false; });
+  }
+  rows.forEach(id => { const el = document.getElementById(id); if (el) el.classList.toggle('kb-disabled', on); });
+}
+function updateMatUI() {
+  const on = gc('v-mat_images');
+  const rows = ['row-blur_edges', 'row-kenburns'];
+  const checks = ['v-blur_edges', 'v-kenburns'];
+  if (on) {
+    checks.forEach(id => { const el = document.getElementById(id); if (el) el.checked = false; });
+  }
+  rows.forEach(id => { const el = document.getElementById(id); if (el) el.classList.toggle('kb-disabled', on); });
+  const matTypeRow = document.getElementById('row-mat_type');
+  if (matTypeRow) matTypeRow.classList.toggle('kb-disabled', !on);
+}
+
+// ---- Log ----
+function loadLog() {
+  fetch('/api/log').then(r=>r.json()).then(d => {
+    const pre = document.getElementById('log-content');
+    pre.textContent = d.lines ? d.lines.join('\n') : '';
+    pre.scrollTop = pre.scrollHeight;
+    const sel = document.getElementById('log-level');
+    sel.value = d.level || 'WARNING';
+  }).catch(e => { document.getElementById('log-content').textContent = 'Chyba: '+e; });
+}
+function clearLog() {
+  if (!confirm('Smazat celý log?')) return;
+  fetch('/api/log', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'clear'})})
+    .then(r=>r.json()).then(d => { toast(d.message, d.ok?'ok':'err'); if(d.ok) loadLog(); })
+    .catch(e => toast('Chyba: '+e,'err'));
+}
+function setLogLevel(level) {
+  fetch('/api/log', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'set_level',level:level})})
+    .then(r=>r.json()).then(d => toast(d.message, d.ok?'ok':'err'))
+    .catch(e => toast('Chyba: '+e,'err'));
+}
+
+// ---- System ----
+function doRestart() {
+  if (!confirm('Restartovat PicFrame?')) return;
+  fetch('/api/restart', {method:'POST'}).then(r=>r.json())
+    .then(d => { toast(d.message + ' – obnoví se za 10s', 'ok'); setTimeout(()=>location.reload(), 10000); })
+    .catch(() => { toast('Restart zahájen – obnoví se za 10s', 'ok'); setTimeout(()=>location.reload(), 10000); });
+}
+function doRescan() {
+  fetch('/api/rescan', {method:'POST'}).then(r=>r.json())
+    .then(d => toast(d.message || d.error, d.ok ? 'ok' : 'err'))
+    .catch(e => toast('Chyba: '+e, 'err'));
+}
+
+// ---- Shares ----
+let browserShareId = null;
+let browserSelected = new Set();
+let browserCurrentPath = '';
+
+function loadShares() {
+  fetch('/api/shares').then(r=>r.json()).then(data => {
+    const shares = data.shares || [];
+    const el = document.getElementById('shares-list');
+    if (!shares.length) {
+      el.innerHTML = '<p style="color:var(--muted);font-size:0.85rem;margin-bottom:12px">Žádná sdílení. Přidejte pomocí formuláře níže.</p>';
+      return;
+    }
+    el.innerHTML = shares.map(s => {
+      const src = s.type==='smb' ? `\\\\\\\\${s.host}\\\\${s.share}` : `${s.host}:${s.share}`;
+      const badge = s.mounted ? '<span class="badge-ok">● Připojeno</span>' : '<span class="badge-off">○ Odpojeno</span>';
+      const folders = (s.selected_folders||[]).length;
+      const finfo = folders ? `<span style="font-size:0.72rem;color:var(--ok)">${folders} složek vybraných</span>` : `<span style="font-size:0.72rem;color:var(--muted)">žádné složky</span>`;
+      return `<div class="share-item">
+        <div class="sh-name">${esc(s.id)} ${badge}</div>
+        <div class="sh-info">${esc(s.type.toUpperCase())} · ${esc(src)}</div>
+        <div class="sh-info">${finfo}</div>
+        <div class="sh-actions">
+          ${s.mounted
+            ? `<button class="btn btn-accent btn-sm" onclick="openBrowser('${esc(s.id)}')">📂 Složky</button>
+               <button class="btn btn-warn btn-sm" onclick="shareAct('${esc(s.id)}','unmount')">Odpojit</button>`
+            : `<button class="btn btn-success btn-sm" onclick="shareAct('${esc(s.id)}','mount')">⬆ Připojit</button>`}
+          <button class="btn btn-danger btn-sm" onclick="removeShare('${esc(s.id)}')">🗑</button>
+        </div>
+      </div>`;
+    }).join('');
+  });
+}
+
+function toggleShareFields() {
+  const smb = document.getElementById('s-type').value === 'smb';
+  document.getElementById('s-smb-fields').style.display = smb ? '' : 'none';
+  document.getElementById('s-share-label').textContent = smb ? 'Název sdílení na serveru' : 'Cesta na NFS serveru';
+}
+
+function addShare() {
+  const body = {
+    id: gv('s-id'), type: gv('s-type'), host: gv('s-host'), share: gv('s-share'),
+    username: gv('s-user'), password: document.getElementById('s-pass').value, options: gv('s-opts')
+  };
+  showMsg('share-add-msg', '⏳ Ukládám…', '');
+  fetch('/api/shares', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)})
+    .then(r=>r.json()).then(d => {
+      showMsg('share-add-msg', d.message, d.ok ? 'ok' : 'err');
+      if (d.ok) {
+        ['s-id','s-host','s-share','s-user','s-opts'].forEach(x=>document.getElementById(x).value='');
+        document.getElementById('s-pass').value='';
+        loadShares();
+      }
+    }).catch(e => showMsg('share-add-msg', 'Chyba: '+e, 'err'));
+}
+
+function shareAct(id, action) {
+  toast(action === 'mount' ? '⏳ Připojuji…' : '⏳ Odpojuji…', '');
+  fetch(`/api/shares/${encodeURIComponent(id)}/${action}`, {method:'POST'})
+    .then(r=>r.json()).then(d => {
+      toast(d.message, d.ok?'ok':'err');
+      loadShares();
+      if (d.ok && action==='mount') openBrowser(id);
+    })
+    .catch(e => toast('Chyba: '+e, 'err'));
+}
+
+function removeShare(id) {
+  if (!confirm(`Odebrat "${id}"? Symlinky ke složkám budou odstraněny.`)) return;
+  fetch(`/api/shares/${encodeURIComponent(id)}`, {method:'DELETE'})
+    .then(r=>r.json()).then(d => { toast(d.message, d.ok?'ok':'err'); loadShares(); })
+    .catch(e => toast('Chyba: '+e, 'err'));
+}
+
+// ---- Folder Browser ----
+function openBrowser(shareId) {
+  browserShareId = shareId;
+  browserCurrentPath = '';
+  // Load current selection from share list
+  fetch('/api/shares').then(r=>r.json()).then(data => {
+    const share = (data.shares||[]).find(s=>s.id===shareId);
+    browserSelected = new Set(share ? (share.selected_folders||[]) : []);
+    document.getElementById('browser-title').textContent = '📂 ' + shareId;
+    document.getElementById('browser-modal').style.display = '';
+    browserLoad('');
+  });
+}
+
+function closeBrowser() {
+  document.getElementById('browser-modal').style.display = 'none';
+  browserShareId = null;
+}
+
+function browserLoad(path) {
+  browserCurrentPath = path;
+  const el = document.getElementById('browser-list');
+  el.innerHTML = '<div style="padding:16px;text-align:center;color:var(--muted)">⏳ Načítám…</div>';
+  // Breadcrumb
+  const parts = path ? path.split('/') : [];
+  let bc = `<span onclick="browserLoad('')" style="cursor:pointer;color:var(--accent)">kořen</span>`;
+  let built = '';
+  for (const p of parts) {
+    built = built ? built+'/'+p : p;
+    const snap = built;
+    bc += ` / <span onclick="browserLoad('${esc(snap)}')" style="cursor:pointer;color:var(--accent)">${esc(p)}</span>`;
+  }
+  document.getElementById('browser-breadcrumb').innerHTML = bc;
+
+  const url = `/api/shares/${encodeURIComponent(browserShareId)}/browse` + (path ? `?path=${encodeURIComponent(path)}` : '');
+  fetch(url).then(r=>r.json()).then(data => {
+    if (!data.ok) { el.innerHTML = `<div style="padding:16px;color:var(--err)">${esc(data.message)}</div>`; return; }
+    const entries = data.entries || [];
+    if (!entries.length) { el.innerHTML = '<div style="padding:16px;text-align:center;color:var(--muted)">Prázdná složka</div>'; return; }
+    el.innerHTML = entries.map(e => {
+      const sel = browserSelected.has(e.path);
+      return `<div style="display:flex;align-items:center;padding:9px 16px;border-bottom:1px solid var(--border);gap:10px">
+        <input type="checkbox" id="cb-${esc(e.path)}" ${sel?'checked':''} onchange="browserToggle('${esc(e.path)}',this.checked)" style="width:18px;height:18px;accent-color:var(--accent);flex-shrink:0"/>
+        <label for="cb-${esc(e.path)}" style="flex:1;cursor:pointer;font-size:0.9rem">${esc(e.name)}
+          <span style="font-size:0.72rem;color:var(--muted);margin-left:6px">${e.photos?e.photos+'📷':''} ${e.videos?e.videos+'🎬':''}</span>
+        </label>
+        <button onclick="browserLoad('${esc(e.path)}')" style="background:none;border:none;color:var(--accent);cursor:pointer;font-size:0.85rem;padding:2px 6px" title="Procházet podsložky">→</button>
+      </div>`;
+    }).join('');
+    browserUpdateCount();
+  }).catch(e => { el.innerHTML = `<div style="padding:16px;color:var(--err)">Chyba: ${esc(String(e))}</div>`; });
+}
+
+function browserToggle(path, checked) {
+  if (checked) browserSelected.add(path);
+  else browserSelected.delete(path);
+  browserUpdateCount();
+}
+
+function browserSelectAll() {
+  document.querySelectorAll('#browser-list input[type=checkbox]').forEach(cb => {
+    cb.checked = true;
+    browserSelected.add(cb.id.replace('cb-', ''));
+  });
+  browserUpdateCount();
+}
+
+function browserUpdateCount() {
+  document.getElementById('browser-sel-count').textContent = `${browserSelected.size} složek vybráno`;
+}
+
+function saveFolderSelection() {
+  const folders = Array.from(browserSelected);
+  fetch(`/api/shares/${encodeURIComponent(browserShareId)}/folders`,
+    {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({folders})})
+    .then(r=>r.json()).then(d => {
+      toast(d.message, d.ok?'ok':'err');
+      if (d.ok) { closeBrowser(); loadShares(); }
+    }).catch(e => toast('Chyba: '+e, 'err'));
+}
+
+function showMsg(id, text, type) {
+  const el = document.getElementById(id);
+  el.textContent = text;
+  el.style.color = type==='ok' ? 'var(--ok)' : type==='err' ? 'var(--err)' : 'var(--text)';
+}
+
+// ---- Helpers ----
+function showTab(name, btn) {
+  document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
+  document.querySelectorAll('.bottom-nav button').forEach(b=>b.classList.remove('active'));
+  document.getElementById('tab-'+name).classList.add('active');
+  if (btn) btn.classList.add('active');
+  if (name==='shares') loadShares();
+  if (name==='system') loadLog();
+  if (name==='network') loadNetwork();
+  if (name==='schedule') loadSchedule();
+}
+
+// ---- Schedule ----
+function schedToggle(type) {
+  const en = document.getElementById('sched-' + type + '-enabled').checked;
+  document.getElementById('sched-' + type + '-times').style.opacity = en ? '' : '0.35';
+  document.getElementById('sched-' + type + '-times').style.pointerEvents = en ? '' : 'none';
+}
+function loadSchedule() {
+  fetch('/api/schedule').then(r=>r.json()).then(d => {
+    const wd = d.weekday || {};
+    const we = d.weekend || {};
+    const wdEn = wd.enabled === true;
+    const weEn = we.enabled === true;
+    document.getElementById('sched-wd-enabled').checked = wdEn;
+    document.getElementById('sched-wd-on').value  = wd.on_time  || '07:00';
+    document.getElementById('sched-wd-off').value = wd.off_time || '22:00';
+    document.getElementById('sched-we-enabled').checked = weEn;
+    document.getElementById('sched-we-on').value  = we.on_time  || '08:00';
+    document.getElementById('sched-we-off').value = we.off_time || '23:00';
+    schedToggle('wd');
+    schedToggle('we');
+    document.getElementById('sched-msg').textContent = '';
+  }).catch(() => {
+    document.getElementById('sched-msg').textContent = 'Chyba při načítání plánu.';
+  });
+}
+function saveSchedule() {
+  const wdEn = document.getElementById('sched-wd-enabled').checked;
+  const weEn = document.getElementById('sched-we-enabled').checked;
+  const payload = {
+    enabled: wdEn || weEn,
+    weekday: {
+      enabled:  document.getElementById('sched-wd-enabled').checked,
+      on_time:  document.getElementById('sched-wd-on').value,
+      off_time: document.getElementById('sched-wd-off').value
+    },
+    weekend: {
+      enabled:  document.getElementById('sched-we-enabled').checked,
+      on_time:  document.getElementById('sched-we-on').value,
+      off_time: document.getElementById('sched-we-off').value
+    }
+  };
+  fetch('/api/schedule', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)})
+    .then(r=>r.json()).then(d => {
+      const msg = document.getElementById('sched-msg');
+      if (d.ok) { msg.style.color='var(--success)'; msg.textContent = '\u2714 Plán uložen.'; }
+      else { msg.style.color='var(--danger)'; msg.textContent = d.error || 'Chyba.'; }
+    }).catch(() => {
+      document.getElementById('sched-msg').style.color='var(--danger)';
+      document.getElementById('sched-msg').textContent = 'Chyba při ukládání.';
+    });
+}
+
+// ---- Network ----
+let NET = {};
+function loadNetwork() {
+  document.getElementById('net-current-ip').textContent = '…';
+  fetch('/api/network').then(r=>r.json()).then(d => {
+    NET = d;
+    document.getElementById('net-current-ip').textContent = d.current_ip || '(neznámá)';
+    document.getElementById('net-backend').textContent = 'Backend: ' + (d.backend||'');
+    document.getElementById('net-wifi-ssid').textContent = d.wifi_ssid || 'nepřipojeno';
+    // wifi toggle
+    const wifiOn = d.wifi_enabled !== false;
+    document.getElementById('net-wifi-enabled').checked = wifiOn;
+    document.getElementById('net-wifi-state-label').textContent = wifiOn ? 'Zapnuto' : 'Vypnuto';
+    document.getElementById('net-wifi-track').style.background = wifiOn ? 'var(--accent)' : 'var(--border)';
+    document.getElementById('net-wifi-thumb').style.left = wifiOn ? '23px' : '3px';
+    document.getElementById('net-wifi-list').closest('.card').style.opacity = wifiOn ? '' : '0.4';
+    document.getElementById('net-wifi-list').disabled = !wifiOn;
+    // eth mode
+    const modeEl = document.getElementById('net-eth-mode');
+    modeEl.value = d.eth_mode || 'dhcp';
+    netEthModeChange();
+    if (d.eth_mode === 'static') {
+      document.getElementById('net-eth-ip').value = d.eth_ip || '';
+      document.getElementById('net-eth-gw').value = d.eth_gateway || '';
+      document.getElementById('net-eth-dns').value = d.eth_dns || '';
+    }
+    // wifi list
+    const sel = document.getElementById('net-wifi-list');
+    const prev = sel.value;
+    sel.innerHTML = '<option value="">– vyberte –</option>' +
+      (d.wifi_networks||[]).map(n =>
+        `<option value="${esc(n.ssid)}">${esc(n.ssid)} (${n.signal}%${n.secured?' 🔒':''})</option>`
+      ).join('');
+    if (prev) sel.value = prev;
+  }).catch(e => document.getElementById('net-current-ip').textContent = 'Chyba: '+e);
+}
+
+function netEthModeChange() {
+  const mode = document.getElementById('net-eth-mode').value;
+  document.getElementById('net-static-fields').style.display = mode==='static' ? '' : 'none';
+}
+
+function netWifiSelect() {
+  // auto-clear password when new network selected
+  document.getElementById('net-wifi-pass').value = '';
+}
+
+function scanWifi() {
+  document.getElementById('net-wifi-list').innerHTML = '<option>⏳ Skenuji…</option>';
+  loadNetwork();
+}
+
+function toggleWifi() {
+  const cb = document.getElementById('net-wifi-enabled');
+  const enable = !cb.checked;
+  showMsg('net-wifi-msg', '⏳ Měním stav WiFi…', '');
+  fetch('/api/network', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({action: enable ? 'wifi_enable' : 'wifi_disable'})})
+    .then(r=>r.json()).then(d => {
+      showMsg('net-wifi-msg', d.message, d.ok?'ok':'err');
+      if (d.ok) setTimeout(loadNetwork, 2000);
+    }).catch(e => showMsg('net-wifi-msg','Chyba: '+e,'err'));
+}
+
+function connectWifi() {
+  const ssid = document.getElementById('net-wifi-list').value;
+  const pass = document.getElementById('net-wifi-pass').value;
+  if (!ssid) { showMsg('net-wifi-msg','Vyberte síť','err'); return; }
+  showMsg('net-wifi-msg','⏳ Připojuji…','');
+  fetch('/api/network', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({action:'wifi_connect', ssid, password:pass})})
+    .then(r=>r.json()).then(d => {
+      showMsg('net-wifi-msg', d.message, d.ok?'ok':'err');
+      if (d.ok) setTimeout(loadNetwork, 5000);
+    }).catch(e => showMsg('net-wifi-msg','Chyba: '+e,'err'));
+}
+
+function applyEth() {
+  const mode = document.getElementById('net-eth-mode').value;
+  const body = { action:'set_eth', iface:'eth0', mode };
+  if (mode === 'static') {
+    body.ip = document.getElementById('net-eth-ip').value.trim();
+    body.prefix = document.getElementById('net-eth-prefix').value;
+    body.gateway = document.getElementById('net-eth-gw').value.trim();
+    body.dns = document.getElementById('net-eth-dns').value.trim();
+    if (!body.ip || !body.gateway) { showMsg('net-eth-msg','Vyplňte IP a bránu','err'); return; }
+  }
+  showMsg('net-eth-msg','⏳ Ukládám…','');
+  fetch('/api/network', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)})
+    .then(r=>r.json()).then(d => {
+      showMsg('net-eth-msg', d.message, d.ok?'ok':'err');
+      if (d.ok) setTimeout(loadNetwork, 4000);
+    }).catch(e => showMsg('net-eth-msg','Chyba: '+e,'err'));
+}
+
+function toggle(header) {
+  header.closest('.card').classList.toggle('collapsed');
+}
+
+function esc(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+let toastTimer;
+function toast(msg, type) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.className = 'show ' + (type||'');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(()=>el.className='', 3500);
+}
+// ---- Upload ----
+function uploadFiles(files) {
+  if (!files || !files.length) return;
+  const subdir = gv('up-subdir').trim();
+  const list = document.getElementById('up-list');
+  Array.from(files).forEach(function(file) {
+    const id = 'uf-' + Date.now() + '-' + Math.random().toString(36).slice(2);
+    const item = document.createElement('div');
+    item.id = id;
+    item.style.cssText = 'padding:7px 10px;margin:4px 0;background:#0d1117;border-radius:6px;font-size:0.8rem';
+    item.innerHTML =
+      '<div style="display:flex;justify-content:space-between;gap:8px">' +
+        '<span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(file.name) + '</span>' +
+        '<span id="' + id + '-st" style="color:var(--muted);white-space:nowrap">⏳</span>' +
+      '</div>' +
+      '<div style="background:var(--border);height:3px;border-radius:2px;margin-top:5px">' +
+        '<div id="' + id + '-bar" style="background:var(--accent);height:3px;width:0%;border-radius:2px;transition:width .3s"></div>' +
+      '</div>';
+    list.prepend(item);
+    const fd = new FormData();
+    fd.append('file', file);
+    if (subdir) fd.append('subdir', subdir);
+    const xhr = new XMLHttpRequest();
+    xhr.upload.onprogress = function(e) {
+      if (e.lengthComputable)
+        document.getElementById(id + '-bar').style.width = Math.round(e.loaded / e.total * 100) + '%';
+    };
+    xhr.onload = function() {
+      try {
+        const r = JSON.parse(xhr.responseText);
+        const f = r.files && r.files[0];
+        const ok = f ? f.ok : r.ok;
+        const msg = f ? f.message : (r.message || '');
+        document.getElementById(id + '-bar').style.cssText =
+          'background:' + (ok ? 'var(--ok)' : 'var(--err)') + ';height:3px;width:100%;border-radius:2px';
+        document.getElementById(id + '-st').textContent = ok ? '✓ ' + msg : '✗ ' + msg;
+        document.getElementById(id + '-st').style.color = ok ? 'var(--ok)' : 'var(--err)';
+        if (ok) loadUploaded(_upPath);
+      } catch(e) {
+        document.getElementById(id + '-st').textContent = '✗ Chyba';
+        document.getElementById(id + '-st').style.color = 'var(--err)';
+      }
+    };
+    xhr.onerror = function() {
+      document.getElementById(id + '-st').textContent = '✗ Síťová chyba';
+      document.getElementById(id + '-st').style.color = 'var(--err)';
+    };
+    xhr.open('POST', '/api/upload');
+    xhr.send(fd);
+  });
+}
+// ---- Upload browser ----
+function loadUploaded(path) {
+  _upPath = path != null ? path : '';
+  const br = document.getElementById('up-browser');
+  const bc = document.getElementById('up-breadcrumb');
+  if (!br) return;
+  br.innerHTML = '<div style="color:var(--muted);font-size:0.8rem">⏳</div>';
+  fetch('/api/upload' + (_upPath ? '?path=' + encodeURIComponent(_upPath) : ''))
+    .then(function(r) { return r.json(); })
+    .then(function(data) {
+      let bcHtml = '<span onclick="loadUploaded(&quot;&quot;)" style="cursor:pointer;color:var(--accent)">kořen</span>';
+      if (_upPath) {
+        _upPath.split('/').forEach(function(p, i, arr) {
+          const sub = arr.slice(0, i + 1).join('/');
+          bcHtml += ' / <span onclick="loadUploaded(&quot;' + esc(sub) + '&quot;)" style="cursor:pointer;color:var(--accent)">' + esc(p) + '</span>';
+        });
+      }
+      bc.innerHTML = '📁 ' + bcHtml;
+      const entries = data.entries || [];
+      let html = '';
+      if (_upPath) {
+        const parent = _upPath.includes('/') ? _upPath.split('/').slice(0, -1).join('/') : '';
+        html += '<div onclick="loadUploaded(&quot;' + esc(parent) + '&quot;)" style="padding:4px 6px;cursor:pointer;color:var(--accent);border-radius:4px;margin-bottom:2px">⬆ ..</div>';
+      }
+      if (!entries.length) {
+        html += '<div style="color:var(--muted);padding:6px 0;font-size:0.8rem">' + (_upPath ? 'Prázdná složka' : 'Žádné soubory') + '</div>';
+      }
+      entries.forEach(function(e) {
+        const ep = esc(_upPath ? _upPath + '/' + e.name : e.name);
+        if (e.type === 'dir') {
+          html += '<div onclick="loadUploaded(&quot;' + ep + '&quot;)" style="display:flex;align-items:center;gap:6px;padding:5px 6px;border-radius:4px;cursor:pointer;margin-bottom:2px;background:rgba(255,255,255,0.03)">' +
+            '<span style="color:var(--accent);flex:1">📁 ' + esc(e.name) + '</span></div>';
+        } else {
+          const sz = e.size < 1048576 ? Math.round(e.size / 1024) + ' KB' : (e.size / 1048576).toFixed(1) + ' MB';
+          html += '<div style="display:flex;align-items:center;gap:6px;padding:5px 6px;border-radius:4px;margin-bottom:2px;background:rgba(255,255,255,0.03)">' +
+            '<span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">🖼️ ' + esc(e.name) + '</span>' +
+            '<span style="color:var(--muted);font-size:0.75rem;flex-shrink:0">' + sz + '</span>' +
+            '<button onclick="deleteUploaded(&quot;' + ep + '&quot;,this)" style="background:var(--err);color:#fff;border:none;border-radius:4px;padding:2px 8px;font-size:0.75rem;cursor:pointer;flex-shrink:0;line-height:1.4">✕</button>' +
+            '</div>';
+        }
+      });
+      br.innerHTML = html;
+    })
+    .catch(function() {
+      br.innerHTML = '<div style="color:var(--err);font-size:0.8rem">Chyba načtení</div>';
+    });
+}
+function deleteUploaded(path, btn) {
+  if (!confirm('Smazat soubor?\n' + path)) return;
+  btn.disabled = true; btn.textContent = '…';
+  fetch('/api/upload?path=' + encodeURIComponent(path), {method: 'DELETE'})
+    .then(function(r) { return r.json(); })
+    .then(function(d) {
+      if (d.ok) { toast('Smazáno', 'ok'); loadUploaded(_upPath); }
+      else { btn.disabled = false; btn.textContent = '✕'; toast('Chyba: ' + (d.error || ''), 'err'); }
+    })
+    .catch(function() { btn.disabled = false; btn.textContent = '✕'; toast('Síťová chyba', 'err'); });
+}
+</script>
+</body>
+</html>
