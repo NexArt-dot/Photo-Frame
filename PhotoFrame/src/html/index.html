@@ -20,6 +20,7 @@ main{padding:12px 12px 24px}
 .btn:active{opacity:0.7}
 .btn-primary{background:var(--accent);color:#111}
 .btn-secondary{background:var(--card);border:1px solid var(--border);color:var(--text)}
+.btn-sm{padding:8px 12px;font-size:0.82rem;min-width:auto}
 .card{background:var(--card);border:1px solid var(--border);border-radius:10px;margin-bottom:12px;padding:12px 14px}
 .row{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
 .row:last-child{margin-bottom:0}
@@ -33,6 +34,23 @@ input:checked+.slider::before{transform:translateX(20px)}
 input[type=range]{-webkit-appearance:none;height:4px;border-radius:4px;background:var(--border);width:100%;margin-top:6px;outline:none}
 input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;height:20px;border-radius:50%;background:var(--accent);cursor:pointer}
 input[type=number]{width:70px;background:#111827;border:1px solid var(--border);border-radius:6px;color:var(--text);padding:5px 8px;font-size:0.85rem;-webkit-appearance:none;appearance:none}
+#folder-path{font-size:0.85rem;color:var(--text);word-break:break-word}
+#folder-status{font-size:0.78rem;color:var(--muted);margin-top:8px}
+.folder-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:300;overflow-y:auto}
+.modal-card{background:var(--card);margin:20px auto;max-width:560px;border-radius:12px;border:1px solid var(--border);overflow:hidden}
+.modal-head{padding:14px 16px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:10px}
+.modal-title{font-weight:600;flex:1;font-size:0.95rem}
+.modal-close{background:none;border:none;color:var(--muted);font-size:1.2rem;cursor:pointer}
+.modal-breadcrumb{padding:8px 16px;font-size:0.8rem;color:var(--muted);border-bottom:1px solid var(--border);min-height:32px}
+.modal-list{padding:8px 0;max-height:55vh;overflow-y:auto}
+.modal-foot{padding:12px 16px;border-top:1px solid var(--border);display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.modal-current{font-size:0.8rem;color:var(--muted);flex:1}
+.folder-item{display:flex;align-items:center;padding:9px 16px;border-bottom:1px solid var(--border);gap:10px}
+.folder-item button{background:none;border:none;cursor:pointer}
+.folder-nav{color:var(--text);font-size:0.9rem;text-align:left;flex:1}
+.folder-go{color:var(--accent);font-size:0.85rem;padding:2px 6px}
+.folder-meta{font-size:0.72rem;color:var(--muted);margin-left:6px}
 </style>
 </head>
 <body>
@@ -53,6 +71,18 @@ input[type=number]{width:70px;background:#111827;border:1px solid var(--border);
     <button class="btn btn-secondary" onclick="doBack()" title="Předchozí">◀</button>
     <button class="btn btn-primary" id="pause-btn" onclick="togglePause()" title="Pauza / Spustit">⏸</button>
     <button class="btn btn-secondary" onclick="doNext()" title="Další">▶</button>
+  </div>
+
+  <div class="card">
+    <div class="row" style="flex-direction:column;align-items:flex-start">
+      <label>Přehrávaná složka</label>
+      <div id="folder-path">celá knihovna</div>
+      <div class="folder-actions">
+        <button class="btn btn-secondary btn-sm" onclick="openFolderBrowser()">📂 Vybrat složku</button>
+        <button class="btn btn-secondary btn-sm" onclick="setPlaybackFolder('')">↺ Celá knihovna</button>
+      </div>
+      <div id="folder-status"></div>
+    </div>
   </div>
 
   <div class="card">
@@ -81,8 +111,25 @@ input[type=number]{width:70px;background:#111827;border:1px solid var(--border);
   </div>
 </main>
 
+<div id="folder-modal" class="modal">
+  <div class="modal-card">
+    <div class="modal-head">
+      <span class="modal-title">📁 Vybrat složku pro přehrávání</span>
+      <button class="modal-close" onclick="closeFolderBrowser()">✕</button>
+    </div>
+    <div id="folder-breadcrumb" class="modal-breadcrumb"></div>
+    <div id="folder-list" class="modal-list"></div>
+    <div class="modal-foot">
+      <span id="folder-current" class="modal-current"></span>
+      <button class="btn btn-secondary btn-sm" onclick="applyBrowsedFolder()">Použít</button>
+      <button class="btn btn-primary btn-sm" onclick="playBrowsedFolder()">▶ Přehrát hned</button>
+    </div>
+  </div>
+</div>
+
 <script>
 let _state = {};
+let _folderPath = '';
 
 async function refresh() {
   try {
@@ -111,6 +158,7 @@ function applyState(d) {
     document.getElementById('time-delay').value = d.time_delay;
   if (d.fade_time !== undefined)
     document.getElementById('fade-time').value = d.fade_time;
+  document.getElementById('folder-path').textContent = d.subdirectory || 'celá knihovna';
 }
 
 function togglePause() {
@@ -132,6 +180,96 @@ function setDisplay(on) { fetch('/?display_is_on=' + on); }
 function setBrightness(v) { fetch('/?brightness=' + parseFloat(v).toFixed(2)); }
 function setDelay(v) { fetch('/?time_delay=' + v); }
 function setFade(v) { fetch('/?fade_time=' + v); }
+
+function setFolderStatus(msg, ok) {
+  const el = document.getElementById('folder-status');
+  el.textContent = msg || '';
+  el.style.color = ok === true ? 'var(--ok)' : ok === false ? 'var(--err)' : 'var(--muted)';
+}
+
+function openFolderBrowser() {
+  _folderPath = (_state.subdirectory || '').trim();
+  document.getElementById('folder-modal').style.display = 'block';
+  loadFolderBrowser(_folderPath);
+}
+
+function closeFolderBrowser() {
+  document.getElementById('folder-modal').style.display = 'none';
+}
+
+function loadFolderBrowser(path) {
+  _folderPath = (path || '').trim().replace(/^\/+|\/+$/g, '');
+  const list = document.getElementById('folder-list');
+  list.innerHTML = '<div style="padding:16px;text-align:center;color:var(--muted)">⏳ Načítám…</div>';
+
+  const parts = _folderPath ? _folderPath.split('/') : [];
+  let breadcrumb = `<span onclick="loadFolderBrowser('')" style="cursor:pointer;color:var(--accent)">kořen</span>`;
+  let built = '';
+  for (const p of parts) {
+    built = built ? built + '/' + p : p;
+    const snap = built;
+    breadcrumb += ` / <span onclick="loadFolderBrowser(${JSON.stringify(snap)})" style="cursor:pointer;color:var(--accent)">${esc(p)}</span>`;
+  }
+  document.getElementById('folder-breadcrumb').innerHTML = breadcrumb;
+  document.getElementById('folder-current').textContent = `Aktuálně vybráno: ${_folderPath || 'celá knihovna'}`;
+
+  const url = '/api/upload' + (_folderPath ? '?path=' + encodeURIComponent(_folderPath) : '');
+  fetch(url).then(r => r.json()).then(d => {
+    const entries = (d.entries || []).filter(e => e.type === 'dir');
+    let html = '';
+    if (_folderPath) {
+      const parent = _folderPath.includes('/') ? _folderPath.split('/').slice(0, -1).join('/') : '';
+      html += `<div class="folder-item"><button class="folder-nav" onclick="loadFolderBrowser(${JSON.stringify(parent)})">⬆ ..</button></div>`;
+    }
+    if (!entries.length) {
+      html += '<div style="padding:16px;text-align:center;color:var(--muted)">Žádné podsložky</div>';
+    } else {
+      html += entries.map(e => {
+        const nextPath = _folderPath ? _folderPath + '/' + e.name : e.name;
+        return `<div class="folder-item">
+          <button class="folder-nav" onclick="loadFolderBrowser(${JSON.stringify(nextPath)})">📁 ${esc(e.name)}</button>
+          <button class="folder-go" onclick="loadFolderBrowser(${JSON.stringify(nextPath)})" title="Otevřít">→</button>
+        </div>`;
+      }).join('');
+    }
+    list.innerHTML = html;
+  }).catch(e => {
+    list.innerHTML = `<div style="padding:16px;color:var(--err)">Chyba: ${esc(String(e))}</div>`;
+  });
+}
+
+function applyBrowsedFolder() {
+  _state.subdirectory = _folderPath;
+  applyState(_state);
+  setFolderStatus(`Vybraná složka: ${_folderPath || 'celá knihovna'}`, true);
+  closeFolderBrowser();
+}
+
+function playBrowsedFolder() {
+  setPlaybackFolder(_folderPath);
+}
+
+function setPlaybackFolder(path) {
+  const normalized = (path || '').trim().replace(/^\/+|\/+$/g, '');
+  _state.subdirectory = normalized;
+  applyState(_state);
+  setFolderStatus('⏳ Přepínám přehrávání…', null);
+  fetch('/?subdirectory=' + encodeURIComponent(normalized))
+    .then(() => fetch('/?next={}'))
+    .then(() => {
+      closeFolderBrowser();
+      setFolderStatus(`Přehrávání přepnuto na ${normalized || 'celou knihovnu'}`, true);
+      setTimeout(refreshPreview, 800);
+      setTimeout(refresh, 1200);
+    })
+    .catch(e => {
+      setFolderStatus('Chyba: ' + e, false);
+    });
+}
+
+function esc(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
 
 function refreshPreview() {
   const img = document.getElementById('preview-img');

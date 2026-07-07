@@ -76,6 +76,7 @@ Defined in PhotoFrame/pyproject.toml:
 ## Compatibility
 
 - Raspberry Pi 4 and 5 recommended
+- Raspberry Pi 3 supported with a reduced runtime profile applied by the installer
 - Raspberry Pi OS Bookworm (64-bit) recommended
 - Python 3.11+ recommended on Bookworm
 
@@ -83,7 +84,8 @@ Defined in PhotoFrame/pyproject.toml:
 
 ### 32-bit OS limitations
 
-Some Python wheels are less reliable on 32-bit systems (for example pi_heif and some numpy builds).
+32-bit Raspberry Pi OS is not supported by the autoinstaller.
+Some Python wheels are less reliable on 32-bit systems (for example pi_heif and some numpy builds), and memory headroom is lower.
 
 ### Build fallback for Pillow
 

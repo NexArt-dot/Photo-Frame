@@ -4,7 +4,8 @@ Repository: https://github.com/NexArt-dot/Photo-Frame
 
 ## Prerequisites
 
-- Raspberry Pi 4 or 5
+- Raspberry Pi 4 or 5 recommended
+- Raspberry Pi 3 supported with a reduced runtime profile
 - Fresh Raspberry Pi OS Lite (Bookworm, 64-bit)
 - SSH enabled in Raspberry Pi Imager
 - A login user with sudo rights (pi or custom username)
@@ -22,39 +23,30 @@ If mDNS is not available, use the IP address:
 ssh <USER>@<PI_IP>
 ```
 
-## 2. Clone the repository from GitHub
+## 2. Download the single-file installer
 
-```bash
-cd ~
-git clone https://github.com/NexArt-dot/Photo-Frame.git
-```
-
-For a specific branch:
-
-```bash
-cd ~
-git clone --branch <BRANCH_NAME> https://github.com/NexArt-dot/Photo-Frame.git
-```
+Download the file `install_photoframe.sh` to the Pi.
 
 ## 3. Run the autoinstaller
 
 ```bash
-cd ~/Photo-Frame/PhotoFrame
-chmod +x PhotoFrame_autoinstall.sh
-sudo bash PhotoFrame_autoinstall.sh
+sudo bash ~/install_photoframe.sh
 ```
 
 The installer is state-based and resumes automatically after reboot.
 
-If the local source tree in your home directory is missing or incomplete, STATE 2 automatically clones from GitHub.
+The installer bootstraps itself:
+
+- it downloads the current internal autoinstaller into the user's home directory
+- STATE 1 installs `git`, `curl`, `wget` and the rest of the system prerequisites
+- STATE 2 clones the PhotoFrame repository automatically into `~/PhotoFrame/` if the local source tree is missing or incomplete
 
 ## 3a. Override source repository or branch (optional)
 
 ```bash
-cd ~/Photo-Frame/PhotoFrame
 sudo GITHUB_REPO="https://github.com/NexArt-dot/Photo-Frame.git" \
 	GITHUB_BRANCH="main" \
-	bash PhotoFrame_autoinstall.sh
+	bash ~/install_photoframe.sh
 ```
 
 ## 3b. Explicit user override (optional)
@@ -62,14 +54,13 @@ sudo GITHUB_REPO="https://github.com/NexArt-dot/Photo-Frame.git" \
 If the installer is launched by root directly (without sudo context), set the target account explicitly:
 
 ```bash
-cd ~/Photo-Frame/PhotoFrame
-sudo PHOTOFRAME_USER="<USER>" bash PhotoFrame_autoinstall.sh
+sudo PHOTOFRAME_USER="<USER>" bash ~/install_photoframe.sh
 ```
 
 You can also set Samba password explicitly:
 
 ```bash
-sudo PHOTOFRAME_USER="<USER>" PHOTOFRAME_SAMBA_PASSWORD="<SMB_PASSWORD>" bash PhotoFrame_autoinstall.sh
+sudo PHOTOFRAME_USER="<USER>" PHOTOFRAME_SAMBA_PASSWORD="<SMB_PASSWORD>" bash ~/install_photoframe.sh
 ```
 
 Default behavior:
@@ -78,6 +69,15 @@ Default behavior:
 - PHOTOFRAME_SAMBA_PASSWORD defaults to PHOTOFRAME_USER
 
 Use this mode for testing custom forks or non-default branches.
+
+## 3c. Optional local repository workflow
+
+If you already have a local checkout on the Pi, the same script still works from there:
+
+```bash
+cd ~/Photo-Frame/PhotoFrame
+sudo bash PhotoFrame_autoinstall.sh
+```
 
 ## 4. What the installer does
 
@@ -152,6 +152,22 @@ tail -f /home/pi/PhotoFrame_autoinstall.log
 ## 9. Notes on 32-bit vs 64-bit
 
 This guide targets 64-bit Raspberry Pi OS Lite.
-32-bit systems can fail on modern Python wheels (for example pi_heif and some numpy builds), and memory headroom is lower.
+32-bit systems are not supported by the autoinstaller. The installer stops immediately on 32-bit Raspberry Pi OS.
+
+Reason: modern Python wheels (for example pi_heif and some numpy builds) are less reliable on 32-bit systems, and memory headroom is lower.
 
 Recommendation: use 64-bit Bookworm.
+
+## 10. Hardware Profiles Applied by the Installer
+
+The autoinstaller detects the Raspberry Pi model during startup and applies a runtime profile automatically:
+
+- Pi 3 / Zero 2 class devices: reduced profile with lower FPS, disabled clock overlay, disabled auto-matting, muted video, and longer slide timing.
+- Pi 4 / Pi 5: full-feature profile with standard timings and overlays enabled.
+- Unknown models: conservative generic profile.
+
+Important:
+
+- This is still one installer and one package set.
+- Pi 3 uses a safer configuration profile, not a separate build.
+- On Pi 3, video playback and HEIF/HEIC support remain best-effort and may still be too heavy for some media libraries.

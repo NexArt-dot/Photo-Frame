@@ -13,18 +13,20 @@
 #        - WiFi credentials (optional - can use LAN only and configure WiFi later via admin portal)
 #        - Enable SSH
 #
-#   2. Clone repository on the Pi:
+#   2. Download just this installer script on the Pi:
 #        cd ~
-#        git clone https://github.com/NexArt-dot/Photo-Frame.git
+#        wget -O PhotoFrame_autoinstall.sh \
+#          https://raw.githubusercontent.com/NexArt-dot/Photo-Frame/main/PhotoFrame/PhotoFrame_autoinstall.sh
 #
-#   3. Run once as root from the repo:
-#        cd ~/Photo-Frame/PhotoFrame
-#        sudo bash PhotoFrame_autoinstall.sh
+#   3. Run once as root:
+#        sudo bash ~/PhotoFrame_autoinstall.sh
 #
 #      Optional: override source repository/branch during install:
 #        sudo GITHUB_REPO="https://github.com/NexArt-dot/Photo-Frame.git" \
 #             GITHUB_BRANCH="main" \
-#             bash PhotoFrame_autoinstall.sh
+#             bash ~/PhotoFrame_autoinstall.sh
+#
+#      Optional alternative: run from an already-present local repository checkout.
 #
 #   4. The script reboots automatically between phases and resumes itself.
 #   5. After the final reboot PhotoFrame starts and shows no_pictures.jpg with
@@ -68,6 +70,9 @@ SCRIPT_PATH="$PHOTOFRAME_HOME/PhotoFrame_autoinstall.sh"
 # Source tree layout expected on Pi:
 #   <USER_HOME>/PhotoFrame/pyproject.toml   <- package definition
 #   <USER_HOME>/PhotoFrame/src/             <- Python source files
+PI_MODEL=""
+PI_PROFILE="generic"
+PI_ARCH_BITS="unknown"
 
 # =============================================================================
 # Helper functions
@@ -89,6 +94,53 @@ get_state() {
 set_state() {
     echo "$1" > "$STATE_FILE"
     sync
+}
+
+sync_repo_installer() {
+    local repo_script="$INSTALL_DIR/PhotoFrame_autoinstall.sh"
+    if [ -f "$repo_script" ]; then
+        cp "$repo_script" "$SCRIPT_PATH"
+        chmod +x "$SCRIPT_PATH"
+        chown "$PHOTOFRAME_USER:$PHOTOFRAME_GROUP" "$SCRIPT_PATH" 2>/dev/null || true
+        log "Bootstrap installer refreshed from repository copy: $SCRIPT_PATH"
+    fi
+}
+
+detect_pi_environment() {
+    local model=""
+    local arch=""
+
+    if [ -r /proc/device-tree/model ]; then
+        model="$(tr -d '\0' </proc/device-tree/model 2>/dev/null || true)"
+    fi
+    if [ -z "$model" ] && [ -r /proc/cpuinfo ]; then
+        model="$(grep -m1 '^Model' /proc/cpuinfo | cut -d: -f2- | sed 's/^[[:space:]]*//')"
+    fi
+    arch="$(getconf LONG_BIT 2>/dev/null || true)"
+
+    PI_MODEL="${model:-Unknown Raspberry Pi}"
+    PI_ARCH_BITS="${arch:-unknown}"
+    PI_PROFILE="generic"
+
+    case "$PI_MODEL" in
+        *"Raspberry Pi 3"*|*"Raspberry Pi Zero 2"*)
+            PI_PROFILE="pi3"
+            ;;
+        *"Raspberry Pi 4"*|*"Raspberry Pi 5"*)
+            PI_PROFILE="pi4plus"
+            ;;
+    esac
+
+    log "Detected hardware model: $PI_MODEL"
+    log "Detected userspace architecture: ${PI_ARCH_BITS}-bit"
+    log "Selected install profile: $PI_PROFILE"
+
+    if [ "$PI_ARCH_BITS" = "32" ]; then
+        die "32-bit userspace detected.
+This installer requires Raspberry Pi OS Bookworm 64-bit.
+Reason: modern Python wheels such as pi_heif and numpy are less reliable on 32-bit Raspberry Pi OS, and memory headroom is lower.
+Please reflash the device with Raspberry Pi OS Lite (Bookworm, 64-bit) and run the installer again."
+    fi
 }
 
 # Install a systemd service that runs this script on boot
@@ -277,28 +329,62 @@ Make sure src/ contents were copied to $INSTALL_DIR/ before running this script.
     log "--- Data files verified OK ---"
 }
 
-# tune_low_memory_config
-# Applies conservative defaults for low-memory devices.
-tune_low_memory_config() {
+# tune_runtime_profile
+# Applies conservative defaults tuned for the detected Raspberry Pi profile.
+tune_runtime_profile() {
     local cfg="$INSTALL_DIR/PhotoFrame_data/config/configuration.yaml"
     [ -f "$cfg" ] || return 0
 
-    log "Applying low-memory defaults to configuration.yaml ..."
-    # Viewer
-    sed -i 's/^\([[:space:]]*fps:[[:space:]]*\).*/\110/' "$cfg"
-    sed -i 's/^\([[:space:]]*show_text_tm:[[:space:]]*\).*/\18/' "$cfg"
-    sed -i 's/^\([[:space:]]*show_text:[[:space:]]*\).*/\1name/' "$cfg"
-    sed -i 's/^\([[:space:]]*video_enable_audio:[[:space:]]*\).*/\1false/' "$cfg"
-    sed -i 's/^\([[:space:]]*show_clock:[[:space:]]*\).*/\1false/' "$cfg"
-
-    # Model
-    sed -i 's/^\([[:space:]]*time_delay:[[:space:]]*\).*/\120.0/' "$cfg"
-    sed -i 's/^\([[:space:]]*fade_time:[[:space:]]*\).*/\11.0/' "$cfg"
-    sed -i 's/^\([[:space:]]*update_interval:[[:space:]]*\).*/\1900.0/' "$cfg"
-    sed -i 's/^\([[:space:]]*follow_links:[[:space:]]*\).*/\1false/' "$cfg"
-    sed -i 's/^\([[:space:]]*log_level:[[:space:]]*\).*/\1WARNING/' "$cfg"
+    log "Applying runtime profile '$PI_PROFILE' to configuration.yaml ..."
+    case "$PI_PROFILE" in
+        pi3)
+            # Aggressive reductions for 1 GB-class devices.
+            sed -i 's/^\([[:space:]]*blur_amount:[[:space:]]*\).*/\10/' "$cfg"
+            sed -i 's/^\([[:space:]]*fps:[[:space:]]*\).*/\18/' "$cfg"
+            sed -i 's/^\([[:space:]]*show_text_tm:[[:space:]]*\).*/\16/' "$cfg"
+            sed -i 's/^\([[:space:]]*show_text:[[:space:]]*\).*/\1name/' "$cfg"
+            sed -i 's/^\([[:space:]]*show_text_sz:[[:space:]]*\).*/\118/' "$cfg"
+            sed -i 's/^\([[:space:]]*video_enable_audio:[[:space:]]*\).*/\1false/' "$cfg"
+            sed -i 's/^\([[:space:]]*mat_images:[[:space:]]*\).*/\1False/' "$cfg"
+            sed -i 's/^\([[:space:]]*show_clock:[[:space:]]*\).*/\1False/' "$cfg"
+            sed -i 's/^\([[:space:]]*time_delay:[[:space:]]*\).*/\130.0/' "$cfg"
+            sed -i 's/^\([[:space:]]*fade_time:[[:space:]]*\).*/\10.5/' "$cfg"
+            sed -i 's/^\([[:space:]]*update_interval:[[:space:]]*\).*/\11800.0/' "$cfg"
+            sed -i 's/^\([[:space:]]*follow_links:[[:space:]]*\).*/\1False/' "$cfg"
+            sed -i 's/^\([[:space:]]*log_level:[[:space:]]*\).*/\1WARNING/' "$cfg"
+            log "Pi 3 profile applied: lower FPS, no clock, no auto-matting, muted video, longer slide cadence."
+            log "Pi 3 note: still installs the same package set, but videos/HEIF remain best-effort and may be too heavy."
+            ;;
+        pi4plus)
+            # Keep the full feature set while avoiding unnecessary overhead.
+            sed -i 's/^\([[:space:]]*fps:[[:space:]]*\).*/\120/' "$cfg"
+            sed -i 's/^\([[:space:]]*video_enable_audio:[[:space:]]*\).*/\1True/' "$cfg"
+            sed -i 's/^\([[:space:]]*mat_images:[[:space:]]*\).*/\1True/' "$cfg"
+            sed -i 's/^\([[:space:]]*show_clock:[[:space:]]*\).*/\1True/' "$cfg"
+            sed -i 's/^\([[:space:]]*time_delay:[[:space:]]*\).*/\110.0/' "$cfg"
+            sed -i 's/^\([[:space:]]*fade_time:[[:space:]]*\).*/\13.0/' "$cfg"
+            sed -i 's/^\([[:space:]]*update_interval:[[:space:]]*\).*/\1300.0/' "$cfg"
+            sed -i 's/^\([[:space:]]*follow_links:[[:space:]]*\).*/\1False/' "$cfg"
+            sed -i 's/^\([[:space:]]*log_level:[[:space:]]*\).*/\1WARNING/' "$cfg"
+            log "Pi 4/5 profile applied: full feature defaults retained."
+            ;;
+        *)
+            # Unknown hardware: stay on the safer side.
+            sed -i 's/^\([[:space:]]*fps:[[:space:]]*\).*/\110/' "$cfg"
+            sed -i 's/^\([[:space:]]*show_text_tm:[[:space:]]*\).*/\18/' "$cfg"
+            sed -i 's/^\([[:space:]]*show_text:[[:space:]]*\).*/\1name/' "$cfg"
+            sed -i 's/^\([[:space:]]*video_enable_audio:[[:space:]]*\).*/\1False/' "$cfg"
+            sed -i 's/^\([[:space:]]*show_clock:[[:space:]]*\).*/\1False/' "$cfg"
+            sed -i 's/^\([[:space:]]*time_delay:[[:space:]]*\).*/\120.0/' "$cfg"
+            sed -i 's/^\([[:space:]]*fade_time:[[:space:]]*\).*/\11.0/' "$cfg"
+            sed -i 's/^\([[:space:]]*update_interval:[[:space:]]*\).*/\1900.0/' "$cfg"
+            sed -i 's/^\([[:space:]]*follow_links:[[:space:]]*\).*/\1False/' "$cfg"
+            sed -i 's/^\([[:space:]]*log_level:[[:space:]]*\).*/\1WARNING/' "$cfg"
+            log "Generic profile applied: conservative defaults for unknown hardware."
+            ;;
+    esac
     chown "$PHOTOFRAME_USER:$PHOTOFRAME_GROUP" "$cfg" 2>/dev/null || true
-    log "Low-memory defaults applied."
+    log "Runtime profile applied."
 }
 
 # ensure_swapfile
@@ -342,6 +428,7 @@ CURRENT_STATE=$(get_state)
 log "============================================================"
 log "PHOTOFRAME AUTO-INSTALLER  |  state=$CURRENT_STATE"
 log "============================================================"
+detect_pi_environment
 
 # =============================================================================
 # STATE 0 - Update Raspberry Pi OS
@@ -364,6 +451,7 @@ fi
 # =============================================================================
 if [ "$CURRENT_STATE" -eq 1 ]; then
     log ">>> STATE 1: Installing system packages <<<"
+    log "Bootstrap mode: this script installs git/curl/wget itself; no manual repository clone is required."
     check_internet
     fix_dpkg
     wait_for_apt
@@ -527,6 +615,7 @@ Expected one of:
         chown -R "$PHOTOFRAME_USER:$PHOTOFRAME_GROUP" "$INSTALL_DIR"
         log "GitHub source prepared at $INSTALL_DIR"
     fi
+    sync_repo_installer
 
     # Check that source tree was copied to INSTALL_DIR.
     # Robust: if root pyproject.toml is missing but src/ exists, generate it automatically.
@@ -629,8 +718,8 @@ Check $LOG_FILE for details. Common causes:
     # Verify data files exist
     verify_data_files
 
-    # Apply conservative runtime defaults for low-memory devices
-    tune_low_memory_config
+    # Apply runtime defaults based on detected Raspberry Pi model
+    tune_runtime_profile
 
     # Fix all ownership
     chown -R "$PHOTOFRAME_USER:$PHOTOFRAME_GROUP" "$INSTALL_DIR"

@@ -8,24 +8,24 @@ This document is a quick reference for installing and operating PhotoFrame on Ra
 
 ```bash
 ssh <USER>@photo-pi.local
-cd ~
-git clone https://github.com/NexArt-dot/Photo-Frame.git
-cd ~/Photo-Frame/PhotoFrame
-chmod +x PhotoFrame_autoinstall.sh
-sudo bash PhotoFrame_autoinstall.sh
+sudo bash ~/install_photoframe.sh
 ```
 
 The installer resumes automatically after each reboot until all states are complete.
 
-In STATE 2, if the target home/PhotoFrame directory does not contain a valid source tree, the installer clones from GitHub automatically.
+The bootstrap flow is fully self-contained:
+
+- the single downloaded script is enough to start
+- it downloads the real internal autoinstaller automatically
+- STATE 1 installs `git` and other prerequisites
+- STATE 2 clones the repository automatically into `~/PhotoFrame/`
 
 ## Source Override (Optional)
 
 ```bash
-cd ~/Photo-Frame/PhotoFrame
 sudo GITHUB_REPO="https://github.com/NexArt-dot/Photo-Frame.git" \
 	GITHUB_BRANCH="main" \
-	bash PhotoFrame_autoinstall.sh
+	bash ~/install_photoframe.sh
 ```
 
 This is useful when validating changes from another branch or fork.
@@ -33,7 +33,7 @@ This is useful when validating changes from another branch or fork.
 Optional explicit user and Samba password override:
 
 ```bash
-sudo PHOTOFRAME_USER="<USER>" PHOTOFRAME_SAMBA_PASSWORD="<SMB_PASSWORD>" bash PhotoFrame_autoinstall.sh
+sudo PHOTOFRAME_USER="<USER>" PHOTOFRAME_SAMBA_PASSWORD="<SMB_PASSWORD>" bash ~/install_photoframe.sh
 ```
 
 ## Installer States
@@ -76,8 +76,7 @@ tail -f /home/pi/PhotoFrame_autoinstall.log
 Re-run the same command:
 
 ```bash
-cd /home/pi/Photo-Frame/PhotoFrame
-sudo bash PhotoFrame_autoinstall.sh
+sudo bash /home/pi/PhotoFrame_autoinstall.sh
 ```
 
 The script uses a state file and continues from the last successful stage.

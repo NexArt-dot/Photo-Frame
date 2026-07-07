@@ -1,4 +1,4 @@
-# PhotoFrame powered by pi3d
+# PhotoFrame powered by Raspberry Pi
 
 Repository: https://github.com/NexArt-dot/Photo-Frame
 
@@ -71,30 +71,44 @@ Supported image extensions:
 
 ## Installation
 
-Use the autoinstaller in this repository:
+The recommended installation is the single-file bootstrap installer.
+
+1. Copy `install_photoframe.sh` to the Raspberry Pi.
+2. Run:
 
 ```bash
-cd ~
-git clone https://github.com/NexArt-dot/Photo-Frame.git
-cd ~/Photo-Frame/PhotoFrame
-chmod +x PhotoFrame_autoinstall.sh
-sudo bash PhotoFrame_autoinstall.sh
+sudo bash ~/install_photoframe.sh
 ```
 
-The installer is GitHub-first and can auto-clone source in STATE 2 if the local source tree is incomplete.
+The script does the rest automatically:
 
-Optional source override:
+- downloads the current internal installer
+- installs prerequisites such as `git`
+- clones the repository automatically in `STATE 2`
+
+### Expert Notes
+
+If you need a custom branch, fork, or already have a local checkout, these advanced options are also supported.
+
+Custom source override:
 
 ```bash
 sudo GITHUB_REPO="https://github.com/NexArt-dot/Photo-Frame.git" \
 	GITHUB_BRANCH="main" \
-	bash PhotoFrame_autoinstall.sh
+	bash ~/install_photoframe.sh
 ```
 
-Optional explicit user override:
+Explicit user / Samba password override:
 
 ```bash
-sudo PHOTOFRAME_USER="<USER>" PHOTOFRAME_SAMBA_PASSWORD="<SMB_PASSWORD>" bash PhotoFrame_autoinstall.sh
+sudo PHOTOFRAME_USER="<USER>" PHOTOFRAME_SAMBA_PASSWORD="<SMB_PASSWORD>" bash ~/install_photoframe.sh
+```
+
+Local repository workflow:
+
+```bash
+cd ~/Photo-Frame/PhotoFrame
+sudo bash PhotoFrame_autoinstall.sh
 ```
 
 After install, main runtime configuration is typically in:
