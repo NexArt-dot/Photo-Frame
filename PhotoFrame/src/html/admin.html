@@ -550,14 +550,13 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;heigh
     <div class="card-body">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">
         <span style="font-size:0.85rem">WiFi rozhraní</span>
-        <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+        <div style="display:flex;align-items:center;gap:8px">
           <span id="net-wifi-state-label" style="font-size:0.8rem;color:var(--muted)">…</span>
-          <div style="position:relative;width:44px;height:24px" onclick="toggleWifi()">
-            <input type="checkbox" id="net-wifi-enabled" style="opacity:0;width:0;height:0;position:absolute">
+          <button type="button" id="net-wifi-toggle" style="position:relative;width:44px;height:24px;cursor:pointer;background:none;border:0;padding:0" onclick="toggleWifi(event)">
             <div id="net-wifi-track" style="position:absolute;inset:0;background:var(--border);border-radius:12px;transition:.2s"></div>
             <div id="net-wifi-thumb" style="position:absolute;top:3px;left:3px;width:18px;height:18px;background:#fff;border-radius:50%;transition:.2s"></div>
-          </div>
-        </label>
+          </button>
+        </div>
       </div>
       <p style="font-size:0.82rem;color:var(--muted)">Připojeno: <span id="net-wifi-ssid" style="color:var(--ok)">…</span></p>
       <label style="font-size:0.85rem;margin-top:8px;display:block">Dostupné sítě</label>
@@ -1089,21 +1088,34 @@ function saveSchedule() {
 
 // ---- Network ----
 let NET = {};
+let NET_WIFI_PENDING = null;
+
+function applyWifiToggleState(wifiOn) {
+  const wifiToggle = document.getElementById('net-wifi-toggle');
+  wifiToggle.dataset.enabled = wifiOn ? '1' : '0';
+  wifiToggle.setAttribute('aria-pressed', wifiOn ? 'true' : 'false');
+  document.getElementById('net-wifi-state-label').textContent = wifiOn ? 'Zapnuto' : 'Vypnuto';
+  document.getElementById('net-wifi-track').style.background = wifiOn ? 'var(--accent)' : 'var(--border)';
+  document.getElementById('net-wifi-thumb').style.left = wifiOn ? '23px' : '3px';
+  document.getElementById('net-wifi-list').closest('.card').style.opacity = wifiOn ? '' : '0.4';
+  document.getElementById('net-wifi-list').disabled = !wifiOn;
+}
 function loadNetwork() {
   document.getElementById('net-current-ip').textContent = '…';
-  fetch('/api/network').then(r=>r.json()).then(d => {
+  fetch('/api/network?_ts=' + Date.now(), {cache:'no-store'}).then(r=>r.json()).then(d => {
     NET = d;
     document.getElementById('net-current-ip').textContent = d.current_ip || '(neznámá)';
     document.getElementById('net-backend').textContent = 'Backend: ' + (d.backend||'');
     document.getElementById('net-wifi-ssid').textContent = d.wifi_ssid || 'nepřipojeno';
     // wifi toggle
     const wifiOn = d.wifi_enabled !== false;
-    document.getElementById('net-wifi-enabled').checked = wifiOn;
-    document.getElementById('net-wifi-state-label').textContent = wifiOn ? 'Zapnuto' : 'Vypnuto';
-    document.getElementById('net-wifi-track').style.background = wifiOn ? 'var(--accent)' : 'var(--border)';
-    document.getElementById('net-wifi-thumb').style.left = wifiOn ? '23px' : '3px';
-    document.getElementById('net-wifi-list').closest('.card').style.opacity = wifiOn ? '' : '0.4';
-    document.getElementById('net-wifi-list').disabled = !wifiOn;
+    if (NET_WIFI_PENDING === null || wifiOn === NET_WIFI_PENDING) {
+      NET_WIFI_PENDING = null;
+      document.getElementById('net-wifi-toggle').disabled = false;
+      applyWifiToggleState(wifiOn);
+    } else {
+      setTimeout(loadNetwork, 1200);
+    }
     // eth mode
     const modeEl = document.getElementById('net-eth-mode');
     modeEl.value = d.eth_mode || 'dhcp';
@@ -1139,16 +1151,35 @@ function scanWifi() {
   loadNetwork();
 }
 
-function toggleWifi() {
-  const cb = document.getElementById('net-wifi-enabled');
-  const enable = !cb.checked;
+function toggleWifi(ev) {
+  if (ev) {
+    ev.preventDefault();
+    ev.stopPropagation();
+  }
+  if (NET_WIFI_PENDING !== null) return;
+  const wifiToggle = document.getElementById('net-wifi-toggle');
+  const enable = wifiToggle.dataset.enabled !== '1';
+  NET_WIFI_PENDING = enable;
+  wifiToggle.disabled = true;
+  applyWifiToggleState(enable);
   showMsg('net-wifi-msg', '⏳ Měním stav WiFi…', '');
   fetch('/api/network', {method:'POST', headers:{'Content-Type':'application/json'},
     body: JSON.stringify({action: enable ? 'wifi_enable' : 'wifi_disable'})})
     .then(r=>r.json()).then(d => {
       showMsg('net-wifi-msg', d.message, d.ok?'ok':'err');
-      if (d.ok) setTimeout(loadNetwork, 2000);
-    }).catch(e => showMsg('net-wifi-msg','Chyba: '+e,'err'));
+      if (d.ok) {
+        setTimeout(loadNetwork, 2000);
+      } else {
+        NET_WIFI_PENDING = null;
+        wifiToggle.disabled = false;
+        applyWifiToggleState(!enable);
+      }
+    }).catch(e => {
+      NET_WIFI_PENDING = null;
+      wifiToggle.disabled = false;
+      applyWifiToggleState(!enable);
+      showMsg('net-wifi-msg','Chyba: '+e,'err');
+    });
 }
 
 function connectWifi() {

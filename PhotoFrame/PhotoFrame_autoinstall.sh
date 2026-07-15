@@ -484,14 +484,16 @@ if [ "$CURRENT_STATE" -eq 1 ]; then
     usermod -a -G audio "$PHOTOFRAME_USER"
     log "$PHOTOFRAME_USER added to audio group."
 
-    # ---- Configure sudoers for mount without password ----
-    log "Configuring sudoers for PhotoFrame (mount/umount)..."
+    # ---- Configure sudoers for mount and network actions without password ----
+    log "Configuring sudoers for PhotoFrame (mount/umount and network control)..."
     cat > /etc/sudoers.d/PhotoFrame-mount <<SUDOEOF
 # Allow PhotoFrame user to mount/umount network shares without password
 $PHOTOFRAME_USER ALL=(ALL) NOPASSWD: /bin/mount, /bin/umount, /usr/bin/mount, /usr/bin/umount
+# Allow PhotoFrame user to manage network settings from the admin portal without password
+$PHOTOFRAME_USER ALL=(ALL) NOPASSWD: /usr/bin/nmcli, /usr/sbin/rfkill, /usr/sbin/wpa_cli, /bin/systemctl, /usr/bin/systemctl
 SUDOEOF
     chmod 0440 /etc/sudoers.d/PhotoFrame-mount
-    log "sudoers for mount configured."
+    log "sudoers for mount and network control configured."
 
     # ---- Configure Samba ----
     log "Configuring Samba..."
@@ -742,7 +744,7 @@ if [ "$CURRENT_STATE" -eq 3 ]; then
 # Waits for Wayland socket, re-mounts configured network shares, then starts PhotoFrame.
 
 LOG_DIR="$INSTALL_DIR/PhotoFrame_logs"
-mkdir -p "$LOG_DIR"
+mkdir -p "\$LOG_DIR"
 LOG_FILE="\$LOG_DIR/PhotoFrame_\$(date +%Y%m%d_%H%M%S).log"
 
 export HOME="$PHOTOFRAME_HOME"
@@ -751,7 +753,7 @@ export WAYLAND_DISPLAY="\${WAYLAND_DISPLAY:-wayland-0}"
 
 # Wait for Wayland socket to be ready (up to 30 s)
 SOCKET_PATH="\${XDG_RUNTIME_DIR}/\${WAYLAND_DISPLAY}"
-for i in $(seq 1 30); do
+for i in \$(seq 1 30); do
     [ -S "\$SOCKET_PATH" ] && break
     sleep 1
 done
@@ -809,15 +811,15 @@ fi
 
 # Refresh no_pictures.jpg with current system info (IP, hostname, model, RAM)
 GENNOPIC="$INSTALL_DIR/src/gen_nopic.py"
-if [ -f "$GENNOPIC" ]; then
-    "$VENV_DIR/bin/python3" "$GENNOPIC" >> "\$LOG_FILE" 2>&1 || true
+if [ -f "\$GENNOPIC" ]; then
+    "$VENV_DIR/bin/python3" "\$GENNOPIC" >> "\$LOG_FILE" 2>&1 || true
 fi
 
 # Activate venv and start PhotoFrame
 source "$VENV_DIR/bin/activate"
 CONFIG="$INSTALL_DIR/PhotoFrame_data/config/configuration.yaml"
-if [ -f "$CONFIG" ]; then
-    exec PhotoFrame "$CONFIG" >> "\$LOG_FILE" 2>&1
+if [ -f "\$CONFIG" ]; then
+    exec PhotoFrame "\$CONFIG" >> "\$LOG_FILE" 2>&1
 else
     exec PhotoFrame >> "\$LOG_FILE" 2>&1
 fi

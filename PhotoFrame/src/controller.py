@@ -131,6 +131,8 @@ class Controller:
             self.__viewer.stop_video()
         else:
             self.__next_tm = 0
+            self.__force_navigate = True
+        self.__viewer.reset_name_tm()
 
     @property
     def date_from(self):

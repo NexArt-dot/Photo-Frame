@@ -215,7 +215,9 @@ function loadFolderBrowser(path) {
 
   const url = '/api/upload' + (_folderPath ? '?path=' + encodeURIComponent(_folderPath) : '');
   fetch(url).then(r => r.json()).then(d => {
-    const entries = (d.entries || []).filter(e => e.type === 'dir');
+    const entries = (d.entries || []).filter(e =>
+      e.type === 'dir' && e.name !== '__root__' && !String(e.name || '').startsWith('@')
+    );
     let html = '';
     if (_folderPath) {
       const parent = _folderPath.includes('/') ? _folderPath.split('/').slice(0, -1).join('/') : '';
@@ -269,6 +271,36 @@ function setPlaybackFolder(path) {
 
 function esc(s) {
   return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function applyBrowsedFolder() {
+  setPlaybackFolder(_folderPath, false);
+}
+
+function playBrowsedFolder() {
+  setPlaybackFolder(_folderPath, true);
+}
+
+function setPlaybackFolder(path, playNow = true) {
+  const normalized = (path || '').trim().replace(/^\/+|\/+$/g, '');
+  _state.subdirectory = normalized;
+  applyState(_state);
+  setFolderStatus('Prepinam prehravani...', null);
+  fetch('/?subdirectory=' + encodeURIComponent(normalized))
+    .then(() => {
+      closeFolderBrowser();
+      setFolderStatus(
+        playNow
+          ? `Prehravani prepnuto na ${normalized || 'celou knihovnu'}`
+          : `Vybrana slozka nastavena: ${normalized || 'cela knihovna'}`,
+        true
+      );
+      if (playNow) setTimeout(refreshPreview, 4200);
+      setTimeout(refresh, 4500);
+    })
+    .catch(e => {
+      setFolderStatus('Chyba: ' + e, false);
+    });
 }
 
 function refreshPreview() {

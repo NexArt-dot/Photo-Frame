@@ -226,7 +226,7 @@ class ShareManager:
         }
         self._logger.info('Adding share %s (%s %s:%s -> %s)', share_id, share_type, host, share_path, mountpoint)
         ok, msg = self._do_mount(share)
-        self._logger.info('Add share %s: %s – %s', share_id, 'OK' if ok else 'FAIL', msg)
+        self._logger.info('Add share %s: %s - %s', share_id, 'OK' if ok else 'FAIL', msg)
         shares.append(share)
         self._save(shares)
         return ok, msg
@@ -291,7 +291,7 @@ class ShareManager:
                 except PermissionError:
                     pass
                 if root_photos or root_videos:
-                    entries.append({'name': '¦ Koren sdíení (soubory prímo v koren)', 'path': '.',
+                    entries.append({'name': 'Â¦ Koren sdÃ­enÃ­ (soubory prÃ­mo v koren)', 'path': '.',
                                     'has_children': False, 'photos': root_photos,
                                     'videos': root_videos, 'is_root': True})
             for name in sorted(os.listdir(full)):
@@ -357,7 +357,7 @@ class ShareManager:
         self._save(shares)
         if new_folders:
             self._ensure_follow_links()
-        return True, f'Uloženo {len(new_folders)} složek'
+        return True, f'UloÅ¾eno {len(new_folders)} sloÅ¾ek'
 
     def _ensure_follow_links(self):
         """Set follow_links: True in config YAML so PhotoFrame follows symlinks to share folders."""
@@ -424,7 +424,7 @@ class ShareManager:
         if ok:
             self._logger.info('Mount OK: %s', mountpoint)
         else:
-            self._logger.warning('Mount FAIL: %s – %s', mountpoint, msg)
+            self._logger.warning('Mount FAIL: %s â€“ %s', mountpoint, msg)
         return ok, msg
 
     def _mount_smb(self, share, mountpoint):
@@ -489,13 +489,13 @@ class ShareManager:
                 self._logger.info('Unmount OK: %s', mountpoint)
                 return True, "Unmounted successfully"
             msg = (result.stderr or result.stdout).strip()
-            self._logger.warning('Unmount FAIL: %s – %s', mountpoint, msg)
+            self._logger.warning('Unmount FAIL: %s â€“ %s', mountpoint, msg)
             return False, msg
         except subprocess.TimeoutExpired:
             self._logger.warning('Unmount timeout: %s', mountpoint)
             return False, "Unmount timed out"
         except Exception as e:
-            self._logger.warning('Unmount error: %s – %s', mountpoint, e)
+            self._logger.warning('Unmount error: %s â€“ %s', mountpoint, e)
             return False, str(e)
 
 
@@ -796,7 +796,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                     with os.fdopen(fd, 'w') as f:
                         f.write(new_yaml)
                     shutil.move(tmp, config_file)
-                    self._send_json(200, {'ok': True, 'message': 'Uloženo – restartujte pro aplikaci zmen'})
+                    self._send_json(200, {'ok': True, 'message': 'UloÅ¾eno â€“ restartujte pro aplikaci zmen'})
                 except Exception as e:
                     self._send_json(500, {'error': str(e)})
             else:
@@ -823,7 +823,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                     with os.fdopen(fd, 'w') as f:
                         f.write(content)
                     shutil.move(tmp, config_file)
-                    self._send_json(200, {'ok': True, 'message': 'Config saved – restart to apply'})
+                    self._send_json(200, {'ok': True, 'message': 'Config saved â€“ restart to apply'})
                 except Exception as e:
                     self._send_json(500, {'error': str(e)})
             else:
@@ -835,7 +835,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             return
         try:
             self._trigger_rescan()
-            self._send_json(200, {'ok': True, 'message': 'Rescan spušten'})
+            self._send_json(200, {'ok': True, 'message': 'Rescan spuÅ¡ten'})
         except Exception as e:
             self._send_json(500, {'error': str(e)})
 
@@ -944,7 +944,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                     with open(log_file, 'r', errors='replace') as f:
                         lines = f.readlines()[-300:]
                 except Exception as e:
-                    lines = ['(chyba ctení logu: {})'.format(e)]
+                    lines = ['(chyba ctenÃ­ logu: {})'.format(e)]
             root = logging.getLogger()
             enabled = root.level < logging.CRITICAL
             self._send_json(200, {
@@ -957,7 +957,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             if action == 'clear':
                 try:
                     open(log_file, 'w').close()
-                    self._send_json(200, {'ok': True, 'message': 'Log smazán'})
+                    self._send_json(200, {'ok': True, 'message': 'Log smazÃ¡n'})
                 except Exception as e:
                     self._send_json(200, {'ok': False, 'message': str(e)})
             elif action == 'set_level':
@@ -980,11 +980,11 @@ class RequestHandler(BaseHTTPRequestHandler):
                         shutil.move(_tmp, config_file)
                     except Exception as _e:
                         self._logger.warning('Could not persist log_level: %s', _e)
-                self._send_json(200, {'ok': True, 'message': 'Úroven logu: ' + label})
+                self._send_json(200, {'ok': True, 'message': 'Ãšroven logu: ' + label})
             elif action == 'set_enabled':
                 enabled = bool(data.get('value', True))
                 logging.getLogger().setLevel(logging.DEBUG if enabled else logging.CRITICAL)
-                self._send_json(200, {'ok': True, 'message': 'Logování ' + ('zapnuto' if enabled else 'vypnuto')})
+                self._send_json(200, {'ok': True, 'message': 'LogovÃ¡nÃ­ ' + ('zapnuto' if enabled else 'vypnuto')})
             else:
                 self._send_json(400, {'error': 'Unknown action'})
         else:
@@ -1111,7 +1111,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         return info
 
     def _net_apply(self, data):
-        """Apply network settings. Runs in HTTP thread â€” returns immediately, changes apply async."""
+        """Apply network settings. Runs in HTTP thread Ã¢â‚¬â€ returns immediately, changes apply async."""
         import subprocess as sp
 
         action = data.get('action', '')
@@ -1121,12 +1121,12 @@ class RequestHandler(BaseHTTPRequestHandler):
             enable = action == 'wifi_enable'
             if has_nm:
                 val = 'on' if enable else 'off'
-                r = sp.run(['sudo', 'nmcli', 'radio', 'wifi', val],
+                r = sp.run(['sudo', '-n', 'nmcli', 'radio', 'wifi', val],
                            capture_output=True, text=True, timeout=10)
                 ok = r.returncode == 0
                 return {'ok': ok, 'message': ('WiFi zapnuto' if enable else 'WiFi vypnuto') if ok else r.stderr.strip()}
             else:
-                cmd = ['sudo', 'rfkill', 'unblock' if enable else 'block', 'wifi']
+                cmd = ['sudo', '-n', 'rfkill', 'unblock' if enable else 'block', 'wifi']
                 r = sp.run(cmd, capture_output=True, text=True, timeout=10)
                 ok = r.returncode == 0
                 return {'ok': ok, 'message': ('WiFi zapnuto' if enable else 'WiFi vypnuto') if ok else r.stderr.strip()}
@@ -1135,9 +1135,9 @@ class RequestHandler(BaseHTTPRequestHandler):
             ssid = data.get('ssid', '').strip()
             password = data.get('password', '').strip()
             if not ssid:
-                return {'ok': False, 'message': 'SSID nesmí být prázdné'}
+                return {'ok': False, 'message': 'SSID nesmÃ­ bÃ½t prÃ¡zdnÃ©'}
             if has_nm:
-                cmd = ['sudo', 'nmcli', 'dev', 'wifi', 'connect', ssid]
+                cmd = ['sudo', '-n', 'nmcli', 'dev', 'wifi', 'connect', ssid]
                 if password:
                     cmd += ['password', password]
                 r = sp.run(cmd, capture_output=True, text=True, timeout=30)
@@ -1151,9 +1151,9 @@ class RequestHandler(BaseHTTPRequestHandler):
                     wpa = '/etc/wpa_supplicant/wpa_supplicant.conf'
                     with open(wpa, 'a') as f:
                         f.write(entry)
-                    subprocess.run(['sudo', 'wpa_cli', '-i', 'wlan0', 'reconfigure'],
+                    subprocess.run(['sudo', '-n', 'wpa_cli', '-i', 'wlan0', 'reconfigure'],
                                    capture_output=True)
-                    return {'ok': True, 'message': 'WiFi konfigurace pridána, cekejte na pripojení'}
+                    return {'ok': True, 'message': 'WiFi konfigurace pridÃ¡na, cekejte na pripojenÃ­'}
                 except Exception as e:
                     return {'ok': False, 'message': str(e)}
 
@@ -1174,9 +1174,9 @@ class RequestHandler(BaseHTTPRequestHandler):
                     con_name = iface  # fallback
                 if mode == 'dhcp':
                     cmds = [
-                        ['sudo', 'nmcli', 'con', 'mod', con_name, 'ipv4.method', 'auto',
+                        ['sudo', '-n', 'nmcli', 'con', 'mod', con_name, 'ipv4.method', 'auto',
                          'ipv4.addresses', '', 'ipv4.gateway', '', 'ipv4.dns', ''],
-                        ['sudo', 'nmcli', 'con', 'up', con_name],
+                        ['sudo', '-n', 'nmcli', 'con', 'up', con_name],
                     ]
                 else:
                     ip = data.get('ip', '').strip()
@@ -1184,16 +1184,16 @@ class RequestHandler(BaseHTTPRequestHandler):
                     gw = data.get('gateway', '').strip()
                     dns = data.get('dns', '8.8.8.8').strip()
                     cmds = [
-                        ['sudo', 'nmcli', 'con', 'mod', con_name, 'ipv4.method', 'manual',
+                        ['sudo', '-n', 'nmcli', 'con', 'mod', con_name, 'ipv4.method', 'manual',
                          'ipv4.addresses', '{}/{}'.format(ip, prefix),
                          'ipv4.gateway', gw, 'ipv4.dns', dns],
-                        ['sudo', 'nmcli', 'con', 'up', con_name],
+                        ['sudo', '-n', 'nmcli', 'con', 'up', con_name],
                     ]
                 for cmd in cmds:
                     r = sp.run(cmd, capture_output=True, text=True, timeout=15)
                     if r.returncode != 0:
                         return {'ok': False, 'message': r.stderr.strip() or r.stdout.strip()}
-                return {'ok': True, 'message': 'Sítová konfigurace uložena'}
+                return {'ok': True, 'message': 'SÃ­tovÃ¡ konfigurace uloÅ¾ena'}
             else:
                 # dhcpcd.conf
                 dhcpcd = '/etc/dhcpcd.conf'
@@ -1212,11 +1212,11 @@ class RequestHandler(BaseHTTPRequestHandler):
                         iface, ip, prefix, gw, dns)
                 with open(dhcpcd, 'w') as f:
                     f.write(content)
-                sp.run(['sudo', 'systemctl', 'restart', 'dhcpcd'], capture_output=True)
-                return {'ok': True, 'message': 'dhcpcd.conf aktualizován, sít se restartuje'}
+                sp.run(['sudo', '-n', 'systemctl', 'restart', 'dhcpcd'], capture_output=True)
+                return {'ok': True, 'message': 'dhcpcd.conf aktualizovÃ¡n, sÃ­t se restartuje'}
 
         else:
-            return {'ok': False, 'message': 'Neznámá akce: {}'.format(action)}
+            return {'ok': False, 'message': 'NeznÃ¡mÃ¡ akce: {}'.format(action)}
 
     def _api_upload_multipart(self):
         """Handle multipart/form-data file upload to the Pictures directory."""
@@ -1225,7 +1225,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             content_type = self.headers.get('Content-Type', '')
             content_length = int(self.headers.get('Content-Length', 0))
             if content_length > 2 * 1024 * 1024 * 1024:
-                self._send_json(413, {'ok': False, 'message': 'Príliš velký požadavek (max 2 GB)'})
+                self._send_json(413, {'ok': False, 'message': 'PrÃ­liÅ¡ velkÃ½ poÅ¾adavek (max 2 GB)'})
                 return
             # Extract multipart boundary from Content-Type header
             boundary = None
@@ -1235,7 +1235,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                     boundary = token[9:].strip().strip('"')
                     break
             if not boundary:
-                self._send_json(400, {'ok': False, 'message': 'Chybí multipart boundary'})
+                self._send_json(400, {'ok': False, 'message': 'ChybÃ­ multipart boundary'})
                 return
             body = self.rfile.read(content_length)
             # Split on CRLF+--+boundary to avoid false matches inside binary payloads
@@ -1273,7 +1273,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             if subdir:
                 safe_subdir = os.path.normpath(subdir)
                 if safe_subdir.startswith('..') or os.path.isabs(safe_subdir):
-                    self._send_json(400, {'ok': False, 'message': 'Neplatný podadresár'})
+                    self._send_json(400, {'ok': False, 'message': 'NeplatnÃ½ podadresÃ¡r'})
                     return
                 target_dir = os.path.join(upload_dir, safe_subdir)
             else:
@@ -1285,7 +1285,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 ext = os.path.splitext(fname)[1].lower()
                 if ext not in _UPLOAD_EXTS:
                     results.append({'name': fname, 'ok': False,
-                                    'message': 'Nepodporovaný formát: {}'.format(ext)})
+                                    'message': 'NepodporovanÃ½ formÃ¡t: {}'.format(ext)})
                     continue
                 safe = ''.join(c for c in os.path.splitext(fname)[0] if c.isalnum() or c in ' ._-')
                 safe = (safe.strip() or 'upload') + ext
@@ -1298,12 +1298,12 @@ class RequestHandler(BaseHTTPRequestHandler):
                     dest = os.path.join(target_dir, '{}_{}{}'.format(base, n, ex))
                 if len(file_data) > _UPLOAD_MAX_BYTES:
                     results.append({'name': fname, 'ok': False,
-                                    'message': 'Soubor príliš velký (max 500 MB)'})
+                                    'message': 'Soubor prÃ­liÅ¡ velkÃ½ (max 500 MB)'})
                     continue
                 with open(dest, 'wb') as f:
                     f.write(file_data)
                 results.append({'name': os.path.basename(dest), 'ok': True,
-                                'message': 'Nahráno ({:.1f} MB)'.format(len(file_data) / 1048576)})
+                                'message': 'NahrÃ¡no ({:.1f} MB)'.format(len(file_data) / 1048576)})
             if any(r['ok'] for r in results):
                 self._trigger_rescan()
             self._send_json(200, {'ok': True, 'files': results})
@@ -1312,16 +1312,16 @@ class RequestHandler(BaseHTTPRequestHandler):
             self._send_json(500, {'ok': False, 'message': str(e)})
 
     def _api_upload(self, method, sub_parts, data):
-        """GET /api/upload[?path=...] – list; DELETE /api/upload?path=... – remove file."""
+        """GET /api/upload[?path=...] â€“ list; DELETE /api/upload?path=... â€“ remove file."""
         upload_dir = self.server._upload_dir
         if method == 'DELETE':
             rel = data.get('path', '').strip().strip('/')
             if not rel:
-                self._send_json(400, {'error': 'Chybí parametr path'})
+                self._send_json(400, {'error': 'ChybÃ­ parametr path'})
                 return
             safe = os.path.normpath(rel)
             if safe.startswith('..') or os.path.isabs(safe):
-                self._send_json(400, {'error': 'Neplatná cesta'})
+                self._send_json(400, {'error': 'NeplatnÃ¡ cesta'})
                 return
             target = os.path.join(upload_dir, safe)
             if not os.path.isfile(target):
