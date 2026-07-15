@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="cs">
+<html lang="en">
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1"/>
-<title>PhotoFrame – Ovládání</title>
+<title>PhotoFrame – Controls</title>
 <style>
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
 :root{--bg:#111827;--card:#1f2937;--border:#374151;--accent:#60a5fa;--text:#f3f4f6;--muted:#9ca3af;--ok:#34d399;--err:#f87171}
@@ -62,24 +62,24 @@ input[type=number]{width:70px;background:#111827;border:1px solid var(--border);
 
 <main>
   <div class="preview">
-    <img id="preview-img" src="/current_image" alt="aktuální fotka"
+    <img id="preview-img" src="/current_image" alt="current photo"
          onerror="this.style.display='none'" style="display:block"/>
   </div>
   <div id="fname"></div>
 
   <div class="controls">
-    <button class="btn btn-secondary" onclick="doBack()" title="Předchozí">◀</button>
-    <button class="btn btn-primary" id="pause-btn" onclick="togglePause()" title="Pauza / Spustit">⏸</button>
-    <button class="btn btn-secondary" onclick="doNext()" title="Další">▶</button>
+    <button class="btn btn-secondary" onclick="doBack()" title="Previous">◀</button>
+    <button class="btn btn-primary" id="pause-btn" onclick="togglePause()" title="Pause / Play">⏸</button>
+    <button class="btn btn-secondary" onclick="doNext()" title="Next">▶</button>
   </div>
 
   <div class="card">
     <div class="row" style="flex-direction:column;align-items:flex-start">
-      <label>Přehrávaná složka</label>
-      <div id="folder-path">celá knihovna</div>
+      <label>Playback folder</label>
+      <div id="folder-path">entire library</div>
       <div class="folder-actions">
-        <button class="btn btn-secondary btn-sm" onclick="openFolderBrowser()">📂 Vybrat složku</button>
-        <button class="btn btn-secondary btn-sm" onclick="setPlaybackFolder('')">↺ Celá knihovna</button>
+        <button class="btn btn-secondary btn-sm" onclick="openFolderBrowser()">📂 Choose folder</button>
+        <button class="btn btn-secondary btn-sm" onclick="setPlaybackFolder('')">↺ Entire library</button>
       </div>
       <div id="folder-status"></div>
     </div>
@@ -87,24 +87,24 @@ input[type=number]{width:70px;background:#111827;border:1px solid var(--border);
 
   <div class="card">
     <div class="row">
-      <label>Displej</label>
+      <label>Display</label>
       <label class="switch">
         <input type="checkbox" id="disp-on" onchange="setDisplay(this.checked)"/>
         <span class="slider"></span>
       </label>
     </div>
     <div class="row" style="flex-direction:column;align-items:flex-start">
-      <label>Jas</label>
+      <label>Brightness</label>
       <input type="range" id="brightness" min="0" max="1" step="0.05"
              oninput="setBrightness(this.value)"/>
     </div>
     <div class="row" style="margin-top:8px">
-      <label>Prodleva zobrazení (s)</label>
+      <label>Display delay (s)</label>
       <input type="number" id="time-delay" min="5" max="3600" step="5"
              onchange="setDelay(this.value)"/>
     </div>
     <div class="row">
-      <label>Přechod (s)</label>
+      <label>Transition (s)</label>
       <input type="number" id="fade-time" min="0" max="30" step="0.5"
              onchange="setFade(this.value)"/>
     </div>
@@ -114,15 +114,15 @@ input[type=number]{width:70px;background:#111827;border:1px solid var(--border);
 <div id="folder-modal" class="modal">
   <div class="modal-card">
     <div class="modal-head">
-      <span class="modal-title">📁 Vybrat složku pro přehrávání</span>
+      <span class="modal-title">📁 Choose playback folder</span>
       <button class="modal-close" onclick="closeFolderBrowser()">✕</button>
     </div>
     <div id="folder-breadcrumb" class="modal-breadcrumb"></div>
     <div id="folder-list" class="modal-list"></div>
     <div class="modal-foot">
       <span id="folder-current" class="modal-current"></span>
-      <button class="btn btn-secondary btn-sm" onclick="applyBrowsedFolder()">Použít</button>
-      <button class="btn btn-primary btn-sm" onclick="playBrowsedFolder()">▶ Přehrát hned</button>
+      <button class="btn btn-secondary btn-sm" onclick="applyBrowsedFolder()">Apply</button>
+      <button class="btn btn-primary btn-sm" onclick="playBrowsedFolder()">▶ Play now</button>
     </div>
   </div>
 </div>
@@ -147,7 +147,7 @@ function applyState(d) {
   const paused = asBool(d.paused);
   const btn = document.getElementById('pause-btn');
   btn.textContent = paused ? '▶' : '⏸';
-  btn.title = paused ? 'Spustit' : 'Pozastavit';
+  btn.title = paused ? 'Play' : 'Pause';
 
   const el = document.getElementById('disp-on');
   el.checked = asBool(d.display_is_on);
@@ -158,7 +158,7 @@ function applyState(d) {
     document.getElementById('time-delay').value = d.time_delay;
   if (d.fade_time !== undefined)
     document.getElementById('fade-time').value = d.fade_time;
-  document.getElementById('folder-path').textContent = d.subdirectory || 'celá knihovna';
+  document.getElementById('folder-path').textContent = d.subdirectory || 'entire library';
 }
 
 function togglePause() {
@@ -200,10 +200,10 @@ function closeFolderBrowser() {
 function loadFolderBrowser(path) {
   _folderPath = (path || '').trim().replace(/^\/+|\/+$/g, '');
   const list = document.getElementById('folder-list');
-  list.innerHTML = '<div style="padding:16px;text-align:center;color:var(--muted)">⏳ Načítám…</div>';
+  list.innerHTML = '<div style="padding:16px;text-align:center;color:var(--muted)">⏳ Loading…</div>';
 
   const parts = _folderPath ? _folderPath.split('/') : [];
-  let breadcrumb = `<span onclick="loadFolderBrowser('')" style="cursor:pointer;color:var(--accent)">kořen</span>`;
+  let breadcrumb = `<span onclick="loadFolderBrowser('')" style="cursor:pointer;color:var(--accent)">root</span>`;
   let built = '';
   for (const p of parts) {
     built = built ? built + '/' + p : p;
@@ -211,7 +211,7 @@ function loadFolderBrowser(path) {
     breadcrumb += ` / <span ${folderNavAttr(snap)} style="cursor:pointer;color:var(--accent)">${esc(p)}</span>`;
   }
   document.getElementById('folder-breadcrumb').innerHTML = breadcrumb;
-  document.getElementById('folder-current').textContent = `Aktuálně vybráno: ${_folderPath || 'celá knihovna'}`;
+  document.getElementById('folder-current').textContent = `Currently selected: ${_folderPath || 'entire library'}`;
 
   const url = '/api/upload' + (_folderPath ? '?path=' + encodeURIComponent(_folderPath) : '');
   fetch(url).then(r => r.json()).then(d => {
@@ -224,26 +224,26 @@ function loadFolderBrowser(path) {
       html += `<div class="folder-item"><button class="folder-nav" onclick="loadFolderBrowser(${JSON.stringify(parent)})">⬆ ..</button></div>`;
     }
     if (!entries.length) {
-      html += '<div style="padding:16px;text-align:center;color:var(--muted)">Žádné podsložky</div>';
+      html += '<div style="padding:16px;text-align:center;color:var(--muted)">No subfolders</div>';
     } else {
       html += entries.map(e => {
         const nextPath = _folderPath ? _folderPath + '/' + e.name : e.name;
         return `<div class="folder-item">
           <button class="folder-nav" onclick="loadFolderBrowser(${JSON.stringify(nextPath)})">📁 ${esc(e.name)}</button>
-          <button class="folder-go" onclick="loadFolderBrowser(${JSON.stringify(nextPath)})" title="Otevřít">→</button>
+          <button class="folder-go" onclick="loadFolderBrowser(${JSON.stringify(nextPath)})" title="Open">→</button>
         </div>`;
       }).join('');
     }
     list.innerHTML = html;
   }).catch(e => {
-    list.innerHTML = `<div style="padding:16px;color:var(--err)">Chyba: ${esc(String(e))}</div>`;
+    list.innerHTML = `<div style="padding:16px;color:var(--err)">Error: ${esc(String(e))}</div>`;
   });
 }
 
 function applyBrowsedFolder() {
   _state.subdirectory = _folderPath;
   applyState(_state);
-  setFolderStatus(`Vybraná složka: ${_folderPath || 'celá knihovna'}`, true);
+  setFolderStatus(`Selected folder: ${_folderPath || 'entire library'}`, true);
   closeFolderBrowser();
 }
 
@@ -255,17 +255,17 @@ function setPlaybackFolder(path) {
   const normalized = (path || '').trim().replace(/^\/+|\/+$/g, '');
   _state.subdirectory = normalized;
   applyState(_state);
-  setFolderStatus('⏳ Přepínám přehrávání…', null);
+  setFolderStatus('⏳ Switching playback…', null);
   fetch('/?subdirectory=' + encodeURIComponent(normalized))
     .then(() => fetch('/?next={}'))
     .then(() => {
       closeFolderBrowser();
-      setFolderStatus(`Přehrávání přepnuto na ${normalized || 'celou knihovnu'}`, true);
+      setFolderStatus(`Playback switched to ${normalized || 'entire library'}`, true);
       setTimeout(refreshPreview, 800);
       setTimeout(refresh, 1200);
     })
     .catch(e => {
-      setFolderStatus('Chyba: ' + e, false);
+      setFolderStatus('Error: ' + e, false);
     });
 }
 
@@ -279,14 +279,14 @@ function loadFolderBrowser(path) {
   list.textContent = '';
   const loading = document.createElement('div');
   loading.style.cssText = 'padding:16px;text-align:center;color:var(--muted)';
-  loading.textContent = 'Nacitam...';
+  loading.textContent = 'Loading...';
   list.appendChild(loading);
 
   const breadcrumb = document.getElementById('folder-breadcrumb');
   breadcrumb.textContent = '';
   const root = document.createElement('span');
   root.style.cssText = 'cursor:pointer;color:var(--accent)';
-  root.textContent = 'koren';
+  root.textContent = 'root';
   root.onclick = () => loadFolderBrowser('');
   breadcrumb.appendChild(root);
 
@@ -302,7 +302,7 @@ function loadFolderBrowser(path) {
     crumb.onclick = () => loadFolderBrowser(snap);
     breadcrumb.appendChild(crumb);
   }
-  document.getElementById('folder-current').textContent = `Aktualne vybrano: ${_folderPath || 'cela knihovna'}`;
+  document.getElementById('folder-current').textContent = `Currently selected: ${_folderPath || 'entire library'}`;
 
   const url = '/api/upload' + (_folderPath ? '?path=' + encodeURIComponent(_folderPath) : '');
   fetch(url).then(r => r.json()).then(d => {
@@ -318,7 +318,7 @@ function loadFolderBrowser(path) {
     if (!entries.length) {
       const empty = document.createElement('div');
       empty.style.cssText = 'padding:16px;text-align:center;color:var(--muted)';
-      empty.textContent = 'Zadne podslozky';
+      empty.textContent = 'No subfolders';
       list.appendChild(empty);
       return;
     }
@@ -330,7 +330,7 @@ function loadFolderBrowser(path) {
     list.textContent = '';
     const err = document.createElement('div');
     err.style.cssText = 'padding:16px;color:var(--err)';
-    err.textContent = 'Chyba: ' + String(e);
+    err.textContent = 'Error: ' + String(e);
     list.appendChild(err);
   });
 }
@@ -348,7 +348,7 @@ function folderRow(name, path, showArrow) {
     const go = document.createElement('button');
     go.className = 'folder-go';
     go.type = 'button';
-    go.title = 'Otevrit';
+    go.title = 'Open';
     go.textContent = '→';
     go.onclick = () => loadFolderBrowser(path);
     row.appendChild(go);
@@ -368,7 +368,7 @@ function setPlaybackFolder(path, playNow = true) {
   const normalized = (path || '').trim().replace(/^\/+|\/+$/g, '');
   _state.subdirectory = normalized;
   applyState(_state);
-  setFolderStatus('Prepinam prehravani...', null);
+  setFolderStatus('Switching playback...', null);
   fetch('/api/playback-folder', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
@@ -376,21 +376,21 @@ function setPlaybackFolder(path, playNow = true) {
   })
     .then(r => r.json().then(d => ({ok: r.ok && d.ok, data: d})))
     .then(({ok, data}) => {
-      if (!ok) throw new Error(data.message || data.error || 'Prepnuti selhalo');
+      if (!ok) throw new Error(data.message || data.error || 'Switch failed');
       _state.subdirectory = data.path || '';
       applyState(_state);
       closeFolderBrowser();
       setFolderStatus(
         playNow
-          ? `Prehravani prepnuto na ${_state.subdirectory || 'celou knihovnu'}`
-          : `Vybrana slozka nastavena: ${_state.subdirectory || 'cela knihovna'}`,
+          ? `Playback switched to ${_state.subdirectory || 'entire library'}`
+          : `Selected folder set: ${_state.subdirectory || 'entire library'}`,
         true
       );
       if (playNow) setTimeout(refreshPreview, 800);
       setTimeout(refresh, 1200);
     })
     .catch(e => {
-      setFolderStatus('Chyba: ' + e.message, false);
+      setFolderStatus('Error: ' + e.message, false);
     });
 }
 

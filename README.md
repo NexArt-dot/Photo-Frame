@@ -1,4 +1,4 @@
-# PhotoFrame powered by Raspberry Pi
+# PhotoFrame powered by Raspberry Pi 4
 
 Repository: https://github.com/NexArt-dot/Photo-Frame
 
@@ -69,12 +69,103 @@ Supported image extensions:
 
 - Primary remote control path is the HTTP admin/API interface.
 
+## Tested Platform
+
+PhotoFrame is currently tested on:
+
+- Raspberry Pi 4
+- Raspberry Pi OS Lite Bookworm, 64-bit
+- clean SD card image prepared with Raspberry Pi Imager
+
+The installer also applies runtime profiles for Raspberry Pi 3 / Zero 2 class devices and Raspberry Pi 5, but Raspberry Pi 4 with 64-bit Bookworm is the primary tested target.
+
 ## Installation
 
 The recommended installation is the single-file bootstrap installer.
 
-1. Copy `install_photoframe.sh` to the Raspberry Pi.
-2. Run:
+### Prepare a clean Raspberry Pi OS image
+
+1. Insert the SD card into your computer.
+2. Open Raspberry Pi Imager.
+3. Choose the Raspberry Pi model, for example Raspberry Pi 4.
+4. Choose OS: Raspberry Pi OS Lite (64-bit), Bookworm.
+
+![Choose Raspberry Pi OS category in Raspberry Pi Imager](guide/imager-01.png)
+
+![Choose Raspberry Pi OS Lite 64-bit in Raspberry Pi Imager](guide/imager-02.png)
+
+5. Choose the SD card as storage.
+6. Open OS customization and set:
+   - hostname, for example `photo-pi`
+   - username and password
+   - Wi-Fi credentials, if Ethernet is not used
+   - SSH enabled
+7. Write the image to the SD card.
+8. Insert the SD card into the Raspberry Pi and boot it.
+
+### Copy and run the installer
+
+Choose the command set for your computer and run the commands from the repository directory.
+
+#### Windows PowerShell
+
+Copy the installer to the Raspberry Pi:
+
+```powershell
+scp.exe .\install_photoframe.sh <USER>@photo-pi.local:~/install_photoframe.sh
+```
+
+If mDNS name resolution is not available, use the Pi IP address:
+
+```powershell
+scp.exe .\install_photoframe.sh <USER>@<PI_IP>:~/install_photoframe.sh
+```
+
+Connect to the Pi:
+
+```powershell
+ssh.exe <USER>@photo-pi.local
+```
+
+Or connect by IP address:
+
+```powershell
+ssh.exe <USER>@<PI_IP>
+```
+
+Run the installer in the SSH session:
+
+```bash
+sudo bash ~/install_photoframe.sh
+```
+
+#### Bash / Linux / macOS
+
+Copy the installer to the Raspberry Pi:
+
+```bash
+scp install_photoframe.sh <USER>@photo-pi.local:~/install_photoframe.sh
+```
+
+If mDNS name resolution is not available, use the Pi IP address:
+
+```bash
+scp install_photoframe.sh <USER>@<PI_IP>:~/install_photoframe.sh
+```
+
+Connect to the Pi:
+
+```bash
+ssh <USER>@photo-pi.local
+```
+
+Or connect by IP address:
+
+```bash
+ssh <USER>@<PI_IP>
+```
+
+Run the installer in the SSH session:
 
 ```bash
 sudo bash ~/install_photoframe.sh
@@ -85,6 +176,12 @@ The script does the rest automatically:
 - downloads the current internal installer
 - installs prerequisites such as `git`
 - clones the repository automatically in `STATE 2`
+
+The installer may reboot the Raspberry Pi several times. After each reboot, run the same command again if the installer does not continue automatically:
+
+```bash
+sudo bash ~/install_photoframe.sh
+```
 
 ### Expert Notes
 
