@@ -1,4 +1,4 @@
-# PhotoFrame powered by Raspberry Pi 4
+# PhotoFrame powered by Raspberry Pi 4+
 
 Repository: https://github.com/NexArt-dot/Photo-Frame
 
@@ -73,7 +73,7 @@ Supported image extensions:
 
 PhotoFrame is currently tested on:
 
-- Raspberry Pi 4
+- Raspberry Pi 4 and 5
 - Raspberry Pi OS Lite Bookworm, 64-bit
 - clean SD card image prepared with Raspberry Pi Imager
 
