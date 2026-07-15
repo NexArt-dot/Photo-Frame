@@ -208,7 +208,7 @@ function loadFolderBrowser(path) {
   for (const p of parts) {
     built = built ? built + '/' + p : p;
     const snap = built;
-    breadcrumb += ` / <span onclick="loadFolderBrowser(${JSON.stringify(snap)})" style="cursor:pointer;color:var(--accent)">${esc(p)}</span>`;
+    breadcrumb += ` / <span ${folderNavAttr(snap)} style="cursor:pointer;color:var(--accent)">${esc(p)}</span>`;
   }
   document.getElementById('folder-breadcrumb').innerHTML = breadcrumb;
   document.getElementById('folder-current').textContent = `Aktuálně vybráno: ${_folderPath || 'celá knihovna'}`;
@@ -273,6 +273,89 @@ function esc(s) {
   return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }
 
+function loadFolderBrowser(path) {
+  _folderPath = (path || '').trim().replace(/^\/+|\/+$/g, '');
+  const list = document.getElementById('folder-list');
+  list.textContent = '';
+  const loading = document.createElement('div');
+  loading.style.cssText = 'padding:16px;text-align:center;color:var(--muted)';
+  loading.textContent = 'Nacitam...';
+  list.appendChild(loading);
+
+  const breadcrumb = document.getElementById('folder-breadcrumb');
+  breadcrumb.textContent = '';
+  const root = document.createElement('span');
+  root.style.cssText = 'cursor:pointer;color:var(--accent)';
+  root.textContent = 'koren';
+  root.onclick = () => loadFolderBrowser('');
+  breadcrumb.appendChild(root);
+
+  const parts = _folderPath ? _folderPath.split('/') : [];
+  let built = '';
+  for (const part of parts) {
+    built = built ? built + '/' + part : part;
+    breadcrumb.appendChild(document.createTextNode(' / '));
+    const crumb = document.createElement('span');
+    crumb.style.cssText = 'cursor:pointer;color:var(--accent)';
+    crumb.textContent = part;
+    const snap = built;
+    crumb.onclick = () => loadFolderBrowser(snap);
+    breadcrumb.appendChild(crumb);
+  }
+  document.getElementById('folder-current').textContent = `Aktualne vybrano: ${_folderPath || 'cela knihovna'}`;
+
+  const url = '/api/upload' + (_folderPath ? '?path=' + encodeURIComponent(_folderPath) : '');
+  fetch(url).then(r => r.json()).then(d => {
+    list.textContent = '';
+    const entries = (d.entries || []).filter(e =>
+      e.type === 'dir' && e.name !== '__root__' && !String(e.name || '').startsWith('@')
+    );
+    if (_folderPath) {
+      const parent = _folderPath.includes('/') ? _folderPath.split('/').slice(0, -1).join('/') : '';
+      const row = folderRow('..', parent, false);
+      list.appendChild(row);
+    }
+    if (!entries.length) {
+      const empty = document.createElement('div');
+      empty.style.cssText = 'padding:16px;text-align:center;color:var(--muted)';
+      empty.textContent = 'Zadne podslozky';
+      list.appendChild(empty);
+      return;
+    }
+    for (const entry of entries) {
+      const nextPath = _folderPath ? _folderPath + '/' + entry.name : entry.name;
+      list.appendChild(folderRow(entry.name, nextPath, true));
+    }
+  }).catch(e => {
+    list.textContent = '';
+    const err = document.createElement('div');
+    err.style.cssText = 'padding:16px;color:var(--err)';
+    err.textContent = 'Chyba: ' + String(e);
+    list.appendChild(err);
+  });
+}
+
+function folderRow(name, path, showArrow) {
+  const row = document.createElement('div');
+  row.className = 'folder-item';
+  const nav = document.createElement('button');
+  nav.className = 'folder-nav';
+  nav.type = 'button';
+  nav.textContent = (showArrow ? '📁 ' : '⬆ ') + name;
+  nav.onclick = () => loadFolderBrowser(path);
+  row.appendChild(nav);
+  if (showArrow) {
+    const go = document.createElement('button');
+    go.className = 'folder-go';
+    go.type = 'button';
+    go.title = 'Otevrit';
+    go.textContent = '→';
+    go.onclick = () => loadFolderBrowser(path);
+    row.appendChild(go);
+  }
+  return row;
+}
+
 function applyBrowsedFolder() {
   setPlaybackFolder(_folderPath, false);
 }
@@ -286,20 +369,28 @@ function setPlaybackFolder(path, playNow = true) {
   _state.subdirectory = normalized;
   applyState(_state);
   setFolderStatus('Prepinam prehravani...', null);
-  fetch('/?subdirectory=' + encodeURIComponent(normalized))
-    .then(() => {
+  fetch('/api/playback-folder', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({path: normalized, play_now: playNow})
+  })
+    .then(r => r.json().then(d => ({ok: r.ok && d.ok, data: d})))
+    .then(({ok, data}) => {
+      if (!ok) throw new Error(data.message || data.error || 'Prepnuti selhalo');
+      _state.subdirectory = data.path || '';
+      applyState(_state);
       closeFolderBrowser();
       setFolderStatus(
         playNow
-          ? `Prehravani prepnuto na ${normalized || 'celou knihovnu'}`
-          : `Vybrana slozka nastavena: ${normalized || 'cela knihovna'}`,
+          ? `Prehravani prepnuto na ${_state.subdirectory || 'celou knihovnu'}`
+          : `Vybrana slozka nastavena: ${_state.subdirectory || 'cela knihovna'}`,
         true
       );
-      if (playNow) setTimeout(refreshPreview, 4200);
-      setTimeout(refresh, 4500);
+      if (playNow) setTimeout(refreshPreview, 800);
+      setTimeout(refresh, 1200);
     })
     .catch(e => {
-      setFolderStatus('Chyba: ' + e, false);
+      setFolderStatus('Chyba: ' + e.message, false);
     });
 }
 

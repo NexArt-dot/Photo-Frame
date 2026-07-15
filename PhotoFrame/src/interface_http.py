@@ -756,6 +756,8 @@ class RequestHandler(BaseHTTPRequestHandler):
             self._api_restart(method)
         elif resource == 'rescan':
             self._api_rescan(method)
+        elif resource == 'playback-folder':
+            self._api_playback_folder(method, data)
         elif resource == 'shares':
             self._api_shares(method, parts[2:], data)
         elif resource == 'network':
@@ -838,6 +840,76 @@ class RequestHandler(BaseHTTPRequestHandler):
             self._send_json(200, {'ok': True, 'message': 'Rescan spušten'})
         except Exception as e:
             self._send_json(500, {'error': str(e)})
+
+    def _api_playback_folder(self, method, data):
+        if method != 'POST':
+            self._send_json(405, {'error': 'Method not allowed'})
+            return
+        try:
+            rel = str(data.get('path', '') or '').strip().strip('/\\')
+            play_now = bool(data.get('play_now', True))
+            if rel:
+                safe = os.path.normpath(rel)
+                if safe == '.' or safe.startswith('..') or os.path.isabs(safe):
+                    self._send_json(400, {'ok': False, 'message': 'Neplatna cesta slozky'})
+                    return
+                target = os.path.normpath(os.path.join(self.server._pic_dir, safe))
+                pic_root = os.path.normpath(self.server._pic_dir)
+                if target != pic_root and not target.startswith(pic_root + os.sep):
+                    self._send_json(400, {'ok': False, 'message': 'Slozka je mimo knihovnu'})
+                    return
+                if not os.path.isdir(target):
+                    self._send_json(404, {'ok': False, 'message': 'Slozka neexistuje'})
+                    return
+                rel = safe.replace(os.sep, '/')
+            else:
+                target = os.path.normpath(self.server._pic_dir)
+
+            ctrl = self.server._controller
+            # Shared folders are exposed as symlinks under Pictures. Make sure the
+            # running cache follows them even if the service was started with the
+            # older follow_links=False setting.
+            if rel and self._path_contains_symlink(target):
+                try:
+                    ctrl.set_follow_links(True)
+                except Exception:
+                    pass
+            try:
+                ctrl.update_image_cache()
+            except Exception as e:
+                self.server._logger.warning('Playback folder cache update failed: %s', e)
+            setattr(ctrl, 'subdirectory', rel)
+            if play_now:
+                try:
+                    ctrl.next()
+                except Exception:
+                    pass
+            count = 0
+            try:
+                count = ctrl.get_number_of_files()
+            except Exception:
+                pass
+            self._send_json(200, {
+                'ok': True,
+                'path': rel,
+                'files': count,
+                'message': 'Prehravani prepnuto'
+            })
+        except Exception as e:
+            self.server._logger.warning('Playback folder error: %s', e)
+            self._send_json(500, {'ok': False, 'message': str(e)})
+
+    def _path_contains_symlink(self, path):
+        root = os.path.normpath(self.server._pic_dir)
+        current = root
+        rel = os.path.relpath(os.path.normpath(path), root)
+        if rel in ('.', ''):
+            return os.path.islink(root)
+        for part in rel.split(os.sep):
+            current = os.path.join(current, part)
+            if os.path.islink(current):
+                return True
+        return False
 
     def _api_schedule(self, method, data):
         mgr = self.server._schedule_manager
