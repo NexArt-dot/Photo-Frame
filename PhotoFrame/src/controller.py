@@ -3,6 +3,8 @@
 import logging
 import time
 import signal
+import sqlite3
+import threading
 import sys
 import ssl
 
@@ -46,6 +48,7 @@ class Controller:
         self.__http_config = self.__model.get_http_config()
         self.__paused = False
         self.__force_navigate = False
+        self.__navigation_lock = threading.Lock()
         self.__next_tm = 0
         self.__date_from = make_date('1901/12/15')  # TODO This seems to be the minimum date to be handled by date functions  # noqa: E501
         self.__date_to = make_date('2038/1/1')
@@ -87,6 +90,34 @@ class Controller:
         self.__model.set_next_file_to_previous_file()
         self.__viewer.reset_name_tm()
 
+    def get_playlist(self, revision=None):
+        with self.__navigation_lock:
+            return self.__model.get_playlist(revision)
+
+    def get_photo_preview(self):
+        return self.__viewer.get_photo_preview()
+
+    def select_file(self, index, revision=None):
+        with self.__navigation_lock:
+            self.__model.select_file(index, revision)
+            self.__jump_to_selected_file()
+
+    def go_to_library_folder(self, folder):
+        with self.__navigation_lock:
+            start_path = self.__model.go_to_library_folder(folder)
+            self.__date_from = make_date('1901/12/15')
+            self.__date_to = make_date('2038/1/1')
+            self.__paused = False
+            self.__jump_to_selected_file()
+            return start_path
+
+    def __jump_to_selected_file(self):
+        if self.__viewer.is_video_playing():
+            self.__viewer.stop_video()
+        self.__next_tm = 0
+        self.__force_navigate = True
+        self.__viewer.reset_name_tm()
+
     def delete(self):
         if self.__viewer.is_video_playing():
             self.__viewer.stop_video()
@@ -115,9 +146,9 @@ class Controller:
         """Enable/disable following of symlinks in the image directory at runtime."""
         self.__model.set_follow_links(value)
 
-    def update_image_cache(self):
+    def update_image_cache(self, *, force=False):
         """Immediately run one image cache scan cycle to pick up new/changed files."""
-        self.__model.update_image_cache()
+        return self.__model.update_image_cache(force=force)
 
     @property
     def subdirectory(self):
@@ -290,7 +321,7 @@ class Controller:
 
     def get_current_path(self):
         (pic, _) = self.__model.get_current_pics()
-        return pic.fname
+        return pic.fname if pic is not None else None
 
     def loop(self):  # TODO exit loop gracefully and call image_cache.stop()
         # catch ctrl-c
@@ -302,6 +333,7 @@ class Controller:
             fade_time = self.__model.fade_time
 
             tm = time.time()
+            advance_deadline = None
             pics = None  # get_next_file returns a tuple of two in case paired portraits have been specified
 
             # Check if video ended and force advance
@@ -319,30 +351,45 @@ class Controller:
                 video_extended = False
 
             # Don't advance to next file if video is currently playing (unless forced navigation)
-            advance_condition = not self.paused and (tm > self.__next_tm and not current_video_playing) or self.__force_navigate
-            self.__logger.debug("Controller: paused=%s tm=%s next_tm=%s video_playing=%s force_nav=%s -> advance=%s",
-                              self.paused, round(tm), round(self.__next_tm), current_video_playing, self.__force_navigate, advance_condition)
+            with self.__navigation_lock:
+                advance_condition = self.__force_navigate or (
+                    not self.paused and tm > self.__next_tm
+                    and not current_video_playing and not self.__viewer.is_fading()
+                )
+                self.__logger.debug("Controller: paused=%s tm=%s next_tm=%s video_playing=%s force_nav=%s -> advance=%s",
+                                  self.paused, round(tm), round(self.__next_tm), current_video_playing, self.__force_navigate, advance_condition)
 
-            if advance_condition:
-                self.__next_tm = tm + self.__model.time_delay
-                self.__force_navigate = False
+                if advance_condition:
+                    advance_deadline = tm + time_delay
+                    self.__next_tm = advance_deadline
+                    self.__force_navigate = False
 
-                # Check if model just reloaded file list and clear viewer textures if so
-                if self.__model.was_just_reloaded():
-                    self.__logger.info("Controller: File list was reloaded, clearing viewer textures")
-                    self.__viewer.clear_textures()
-                    self.__model.reset_reload_flag()
+                    # Check if model just reloaded file list and clear viewer textures if so
+                    if self.__model.was_just_reloaded():
+                        self.__logger.info("Controller: File list was reloaded, clearing viewer textures")
+                        self.__viewer.clear_textures()
+                        self.__model.reset_reload_flag()
 
-                pics = self.__model.get_next_file()
-                if pics[0] is None:
-                    self.__next_tm = 0  # skip this image file moved or otherwise not on db
-                    pics = None  # signal slideshow_is_running not to load new image
+                    pics = self.__model.get_next_file()
+                    if pics[0] is None:
+                        self.__next_tm = 0  # skip this image file moved or otherwise not on db
+                        pics = None  # signal slideshow_is_running not to load new image
             self.__model.pause_looping(self.__viewer.is_in_transition())
             (loop_running, skip_image, video_playing) = self.__viewer.slideshow_is_running(pics, time_delay, fade_time, self.__paused)
             self.__logger.debug("Controller loop: loop_running=%s skip_image=%s video_playing=%s next_tm=%s current_tm=%s",
                               loop_running, skip_image, video_playing, self.__next_tm, tm)
             if not loop_running:
                 break
+
+            if pics is not None and not skip_image and not video_playing:
+                if self.__next_tm == advance_deadline and not self.__force_navigate:
+                    self.__next_tm = time.time() + max(time_delay, fade_time)
+                try:
+                    with self.__navigation_lock:
+                        next_paths = self.__model.peek_next_file_paths()
+                    self.__viewer.preload_photos(next_paths)
+                except sqlite3.Error:
+                    self.__logger.debug("Could not look up the next slide for preloading", exc_info=True)
 
             # Enhanced logic to handle video end states
             if skip_image:

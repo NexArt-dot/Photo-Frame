@@ -3,6 +3,8 @@ import subprocess
 import logging
 import os
 import random
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from typing import Optional, List, Tuple
 from datetime import datetime
 from PIL import Image, ImageFilter, ImageFile
@@ -85,6 +87,9 @@ class ViewerDisplay:
         self.__display_w = None if config['display_w'] is None else int(config['display_w'])
         self.__display_h = None if config['display_h'] is None else int(config['display_h'])
         self.__display_power = int(config['display_power'])
+        self.__display_command_lock = threading.Lock()
+        self.__display_state = True
+        self.__display_state_checked = float('-inf')
         self.__use_sdl2 = config['use_sdl2']
         self.__use_glx = config['use_glx']
 
@@ -106,6 +111,10 @@ class ViewerDisplay:
         self.__name_tm = 0.0
         self.__in_transition = False
         self.__matter = None
+        self.__photo_loader = ThreadPoolExecutor(max_workers=1, thread_name_prefix='photo-preload')
+        self.__preloaded_paths = ()
+        self.__preloaded_photo = None
+        self.__photo_preview = None
         self.__prev_clock_time = None
         self.__clock_overlay = None
         self.__show_clock = config['show_clock']
@@ -201,74 +210,44 @@ class ViewerDisplay:
 
     @property
     def display_is_on(self):
-        if self.__display_power == 0:
-            try:  # vcgencmd only applies to raspberry pi
-                state = str(subprocess.check_output(["vcgencmd", "display_power"]))
-                if (state.find("display_power=1") != -1):
-                    return True
-                else:
-                    return False
-            except (FileNotFoundError, ValueError, OSError) as e:
-                self.__logger.debug("Display ON/OFF is vcgencmd, but an error occurred")
-                self.__logger.debug("Cause: %s", e)
-            return True
-        elif self.__display_power == 1:
-            try:  # try xset on linux, DPMS has to be enabled
-                output = subprocess.check_output(["xset", "-display", ":0", "-q"])
-                if output.find(b'Monitor is On') != -1:
-                    return True
-                else:
-                    return False
-            except (subprocess.SubprocessError, FileNotFoundError, ValueError, OSError) as e:
-                self.__logger.debug("Display ON/OFF is X with dpms enabled, but an error occurred")
-                self.__logger.debug("Cause: %s", e)
-            return True
-        elif self.__display_power == 2:
-            try:
-                output = subprocess.check_output(["wlr-randr"])
-                if output.find(b'Enabled: yes') != -1:
-                    return True
-                else:
-                    return False
-            except (subprocess.SubprocessError, FileNotFoundError, ValueError, OSError) as e:
-                self.__logger.debug("Display ON/OFF is wlr-randr, but an error occurred")
-                self.__logger.debug("Cause: %s", e)
-            return True
-        else:
-            self.__logger.warning("Unsupported setting for display_power=%d.", self.__display_power)
-            return True
+        with self.__display_command_lock:
+            now = time.monotonic()
+            if now - self.__display_state_checked < 5:
+                return self.__display_state
+            self.__display_state_checked = now
+            commands = {
+                0: (['vcgencmd', 'display_power'], b'display_power=1'),
+                1: (['xset', '-display', ':0', '-q'], b'Monitor is On'),
+                2: (['wlr-randr'], b'Enabled: yes'),
+            }
+            command = commands.get(self.__display_power)
+            if command is not None:
+                try:
+                    output = subprocess.check_output(command[0], timeout=3)
+                    self.__display_state = command[1] in output
+                except (subprocess.SubprocessError, OSError) as error:
+                    self.__logger.debug('Could not query display power: %s', error)
+            return self.__display_state
 
     @display_is_on.setter
     def display_is_on(self, on_off):
-        self.__logger.debug("Switch display (display_power=%d).", self.__display_power)
-        if self.__display_power == 0:
-            try:  # vcgencmd only applies to raspberry pi
-                if on_off is True:
-                    subprocess.call(["vcgencmd", "display_power", "1"])
-                else:
-                    subprocess.call(["vcgencmd", "display_power", "0"])
-            except (subprocess.SubprocessError, FileNotFoundError, ValueError, OSError) as e:
-                self.__logger.debug("Display ON/OFF is vcgencmd, but an error occured")
-                self.__logger.debug("Cause: %s", e)
-        elif self.__display_power == 1:
-            try:  # try xset on linux, DPMS has to be enabled
-                if on_off is True:
-                    subprocess.call(["xset", "-display", ":0", "dpms", "force", "on"])
-                else:
-                    subprocess.call(["xset", "-display", ":0", "dpms", "force", "off"])
-            except (ValueError, TypeError) as e:
-                self.__logger.debug("Display ON/OFF is xset via dpms, but an error occured")
-                self.__logger.debug("Cause: %s", e)
-        elif self.__display_power == 2:
-            try:  # try wlr-randr for RPi5 with wayland desktop
-                wlr_randr_cmd = ["wlr-randr", "--output", "HDMI-A-1"]
-                wlr_randr_cmd.append('--on' if on_off else '--off')
-                subprocess.call(wlr_randr_cmd)
-            except (ValueError, TypeError) as e:
-                self.__logger.debug("Display ON/OFF is wlr-randr, but an error occured")
-                self.__logger.debug("Cause: %s", e)
-        else:
-            self.__logger.warning("Unsupported setting for display_power=%d.", self.__display_power)
+        commands = {
+            0: ['vcgencmd', 'display_power', '1' if on_off else '0'],
+            1: ['xset', '-display', ':0', 'dpms', 'force', 'on' if on_off else 'off'],
+            2: ['wlr-randr', '--output', 'HDMI-A-1', '--on' if on_off else '--off'],
+        }
+        command = commands.get(self.__display_power)
+        if command is None:
+            self.__logger.warning('Unsupported display power setting: %d', self.__display_power)
+            return
+        with self.__display_command_lock:
+            try:
+                subprocess.run(command, timeout=3, check=True)
+            except (subprocess.SubprocessError, OSError) as error:
+                self.__logger.warning('Could not switch display power: %s', error)
+            else:
+                self.__display_state = bool(on_off)
+                self.__display_state_checked = time.monotonic()
 
     def set_show_text(self, txt_key=None, val="ON"):
         if txt_key is None:
@@ -390,8 +369,68 @@ class ViewerDisplay:
             diff_aspect = 1 - (screen_aspect / image_aspect)
         return (screen_aspect, image_aspect, diff_aspect)
 
+    def preload_photos(self, paths):
+        """Decode at most one upcoming slide off the display thread."""
+        if not paths or any(
+            not path or os.path.splitext(path)[1].lower() in VIDEO_EXTENSIONS for path in paths
+        ):
+            return
+        if self.__preloaded_photo is not None and not self.__preloaded_photo.done():
+            return
+        self.__preloaded_paths = paths
+        size = (self.__display.width, self.__display.height)
+        self.__preloaded_photo = self.__photo_loader.submit(self.__decode_photos, paths, size)
+
+    @staticmethod
+    def __read_photo(path, size, *, prefetch=False):
+        edge = min(4096, max(1280, 2 * max(size))) if size else 4096
+        with Image.open(path) as image:
+            if image.format == 'JPEG' and max(image.size) > edge:
+                # JPEG reduces in powers of two. Ask for the screen resolution
+                # so the decoder can choose the nearest size that still covers it.
+                ratio = (max(size) if size else edge) / max(image.size)
+                image.draft(image.mode, tuple(max(1, round(dimension * ratio)) for dimension in image.size))
+            if prefetch and image.width * image.height > 16_000_000:
+                return None
+            image.thumbnail((edge, edge), Image.Resampling.LANCZOS, reducing_gap=2.0)
+            return image.copy() if image.mode in ('RGB', 'RGBA') else image.convert('RGB')
+
+    def __decode_photos(self, paths, size):
+        decoded = []
+        for path in paths:
+            try:
+                modified = os.path.getmtime(path)
+                image = self.__read_photo(path, size, prefetch=True)
+                if image is None:
+                    return None
+                decoded.append((modified, image))
+            except Exception:
+                self.__logger.debug('Photo preload failed for %s', path, exc_info=True)
+                return None
+        return decoded
+
+    def __take_preloaded_photos(self, pics):
+        paths = tuple(pic.fname for pic in pics if pic is not None)
+        if paths != self.__preloaded_paths or self.__preloaded_photo is None:
+            return None
+        future = self.__preloaded_photo
+        self.__preloaded_photo = None
+        self.__preloaded_paths = ()
+        decoded = future.result()
+        if decoded is None or any(
+            modified != pic.last_modified
+            for (modified, _image), pic in zip(decoded, (pic for pic in pics if pic is not None))
+        ):
+            return None
+        self.__logger.debug('Using preloaded photos: %s', paths)
+        return [image for _modified, image in decoded]
+
+    def get_photo_preview(self):
+        return self.__photo_preview
+
     def __tex_load(self, pics, size=None):  # noqa: C901
         try:
+            preloaded = self.__take_preloaded_photos(pics)
             self.__logger.debug(f"loading images: {pics[0].fname} {pics[1].fname if pics[1] else ''}")
             if self.__mat_images and self.__matter is None:
                 self.__matter = mat_image.MatImage(
@@ -411,7 +450,7 @@ class ViewerDisplay:
             # Load the image(s) and correct their orientation as necessary
             if pics[0]:
                 self.__logger.debug("Loading image: %s", pics[0].fname)
-                im = get_image_meta.GetImageMeta.get_image_object(pics[0].fname)
+                im = preloaded[0] if preloaded else self.__read_photo(pics[0].fname, size)
                 if im is None:
                     self.__logger.warning("Failed to load image object for: %s", pics[0].fname)
                     return None
@@ -420,7 +459,7 @@ class ViewerDisplay:
                     im = self.__orientate_image(im, pics[0])
 
             if pics[1]:
-                im2 = get_image_meta.GetImageMeta.get_image_object(pics[1].fname)
+                im2 = preloaded[1] if preloaded else self.__read_photo(pics[1].fname, size)
                 if im2 is None:
                     return None
                 if pics[1].orientation != 1:
@@ -465,6 +504,7 @@ class ViewerDisplay:
                                         round(0.5 * (im_b.size[1] - im.size[1]))))
                     im = im_b  # have to do this as paste applies in place
             tex = pi3d.Texture(im, blend=True, m_repeat=True, free_after_load=True)
+            self.__photo_preview = (pics[0].fname, im)
             self.__logger.debug("Successfully created texture for image: %s, texture size=%dx%d", pics[0].fname, tex.ix, tex.iy)
         except Exception as e:
             self.__logger.warning("Can't create tex from file: \"%s\" or \"%s\"", pics[0].fname, pics[1])
@@ -616,6 +656,9 @@ class ViewerDisplay:
 
     def is_in_transition(self):
         return self.__in_transition
+
+    def is_fading(self):
+        return self.__sfg is not None and self.__alpha < 1.0
 
     def slideshow_start(self):
         self.__display = pi3d.Display.create(
@@ -835,6 +878,7 @@ class ViewerDisplay:
             # Force návrat s skip_image=True pro okamžité pokračování
             return (loop_running, True, False)  # skip_image=True forces controller advance
 
+        photo_started = False
         if pics is not None:
             self.stop_video()
             if pics[0] and os.path.splitext(pics[0].fname)[1].lower() in VIDEO_EXTENSIONS:
@@ -922,7 +966,7 @@ class ViewerDisplay:
                     return (loop_running, True, False)
 
                 (self.__sbg, self.__sfg) = (self.__sfg, new_sfg)
-                self.__next_tm = tm + time_delay
+                photo_started = True
 
             self.__alpha = 0.0
             if fade_time > 0.5:
@@ -1007,6 +1051,9 @@ class ViewerDisplay:
             self.__logger.warning("Failed to draw slide: %s", e)
             # Only show placeholder on draw failure
             self._show_no_image()
+
+        if photo_started:
+            self.__next_tm = time.time() + time_delay
 
         self.__draw_overlay()
         if self.clock_is_on:
@@ -1148,6 +1195,9 @@ class ViewerDisplay:
             self.__video_streamer.pause(do_pause)
 
     def slideshow_stop(self):
+        if self.__preloaded_photo is not None:
+            self.__preloaded_photo.cancel()
+        self.__photo_loader.shutdown(wait=False)
         if self.__video_streamer is not None:
             self.__video_streamer.kill()
         self.__display.destroy()

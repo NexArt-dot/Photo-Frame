@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Upload photos · PhotoFrame</title>
+<style>
+*,*::before,*::after{box-sizing:border-box}
+:root{color-scheme:dark;--bg:#111827;--card:#1f2937;--border:#374151;--accent:#60a5fa;--muted:#aeb8c9;--error:#fca5a5}
+body{margin:0;background:var(--bg);color:#f3f4f6;font:16px/1.45 system-ui,sans-serif}
+header{background:var(--card);border-bottom:1px solid var(--border)}
+header div,main{max-width:680px;margin:auto;padding:16px}
+header div,.actions,.destination,.name-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+header div{justify-content:space-between}
+header a{color:var(--accent);padding:10px 0}
+h1,h2{margin:0;font-size:1.15rem}
+section{padding:16px;margin-bottom:12px;border:1px solid var(--border);border-radius:12px;background:var(--card)}
+label{display:block;color:var(--muted)}
+input,select,button{font:inherit}
+input,select{min-width:0;background:var(--bg);color:inherit;border:1px solid var(--border);border-radius:7px;padding:8px}
+input[type=file]{width:100%;margin-top:8px}
+select{max-width:100%;margin:4px 0 10px}
+button{min-height:44px;background:transparent;color:inherit;border:1px solid var(--border);border-radius:8px;padding:7px 12px;cursor:pointer}
+button:disabled,input:disabled,select:disabled{opacity:.55;cursor:default}
+.primary{background:var(--accent);color:#111827;border-color:var(--accent);font-weight:700}
+.destination{margin:8px 0;overflow-wrap:anywhere}
+#folders{max-height:230px;overflow:auto;margin:8px 0}
+.folder{display:block;width:100%;text-align:left;margin-bottom:4px;overflow-wrap:anywhere}
+.hint,.status,.extension,.original{font-size:.875rem;color:var(--muted)}
+.status{min-height:1.25em;margin:8px 0 0}
+[data-error=true]{color:var(--error)}
+#folder-form{margin-top:8px}
+.photo{display:grid;grid-template-columns:64px minmax(0,1fr);gap:10px;align-items:start;padding:10px 0;border-bottom:1px solid var(--border)}
+.photo:last-child{border-bottom:0}
+.thumb{width:64px;height:64px;object-fit:cover;border-radius:8px;background:var(--bg)}
+.thumb-fallback{display:grid;place-items:center;color:var(--muted);font-size:.72rem}
+.name-line{flex-wrap:nowrap}
+.name-line input{flex:1}
+.original{overflow-wrap:anywhere}
+.photo button{min-height:36px;margin-top:4px}
+progress{width:100%;height:.65rem}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header><div><h1>Upload photos</h1><a href="/">← Controls</a></div></header>
+<main>
+  <section aria-labelledby="destination-title">
+    <h2 id="destination-title">Destination</h2>
+    <label for="share">Network share</label>
+    <select id="share"></select>
+    <p class="destination"><strong id="path"></strong></p>
+    <div class="actions">
+      <button id="up" type="button">Parent folder</button>
+      <button id="new-folder" type="button">New folder</button>
+      <button id="rename-folder" type="button" hidden>Rename new folder</button>
+    </div>
+    <form id="folder-form" hidden>
+      <label for="folder-name">Folder name</label>
+      <div class="actions">
+        <input id="folder-name" required maxlength="100" />
+        <button class="primary" type="submit">Save</button>
+        <button id="cancel-folder" type="button">Cancel</button>
+      </div>
+    </form>
+    <div id="folders" aria-label="Subfolders"></div>
+    <p id="folder-status" class="status" role="status"></p>
+  </section>
+  <section aria-labelledby="photos-title">
+    <h2 id="photos-title">Photos from your gallery</h2>
+    <label for="picker">Choose JPEG, PNG, or HEIC photos. Each photo can be up to 64 MiB.</label>
+    <input id="picker" type="file" accept="image/jpeg,image/png,image/heic,image/heif,.heic,.heif" multiple/>
+    <p class="hint">PhotoFrame suggests a filename based on the date and time the photo was taken. You can edit the name before saving.</p>
+    <div id="photos"></div>
+    <div class="actions">
+      <button id="upload" class="primary" type="button">Save to share</button>
+      <button id="clear" type="button">Clear selection</button>
+    </div>
+    <p id="photo-status" class="status" role="status"></p>
+  </section>
+</main>
+<script>
+const byId = id => document.getElementById(id);
+const shareSelect = byId('share');
+const picker = byId('picker');
+const folderForm = byId('folder-form');
+const photos = [];
+const foldersCreated = new Map();
+let share = '';
+let path = '';
+let canUpload = false;
+let canBrowse = false;
+let busy = false;
+let folderAction = 'create-folder';
+
+function message(id, text, error = false) {
+  const status = byId(id);
+  status.textContent = text;
+  status.dataset.error = String(error);
+}
+
+async function api(action = '', data) {
+  const options = data === undefined ? {} : {
+    method:'POST',
+    headers:{'Content-Type':'application/json','X-PhotoFrame-Upload':'1'},
+    body:JSON.stringify(data),
+  };
+  const response = await fetch('/api/mobile-upload' + action, options);
+  const result = await response.json();
+  if (!response.ok || !result.ok) throw new Error(result.message || 'The request failed.');
+  return result;
+}
+
+function folderKey() {
+  return share + '/' + path;
+}
+
+function updateButtons() {
+  shareSelect.disabled = busy || !shareSelect.options.length;
+  picker.disabled = busy || !canUpload || photos.length >= 100;
+  byId('up').disabled = busy || !canBrowse || !path;
+  byId('new-folder').disabled = busy || !canUpload;
+  byId('rename-folder').hidden = !foldersCreated.has(folderKey());
+  byId('rename-folder').disabled = busy || !canUpload;
+  byId('upload').disabled = busy || !canUpload || !photos.some(photo => photo.token && !photo.saved);
+  byId('clear').disabled = busy || !photos.length;
+  byId('folders').querySelectorAll('button').forEach(button => { button.disabled = busy; });
+  folderForm.querySelectorAll('button,input').forEach(control => { control.disabled = busy; });
+  for (const photo of photos) {
+    photo.name.disabled = busy || !photo.token || photo.saved;
+    photo.date.disabled = busy || photo.saved;
+    photo.remove.disabled = busy;
+  }
+}
+
+async function run(task, status) {
+  if (busy) return;
+  busy = true;
+  updateButtons();
+  try {
+    await task();
+  } catch (error) {
+    message(status, error.message, true);
+  } finally {
+    busy = false;
+    updateButtons();
+  }
+}
+
+async function browse(nextPath) {
+  const result = await api('?' + new URLSearchParams({share, path:nextPath}));
+  path = nextPath;
+  canBrowse = true;
+  canUpload = result.writable;
+  folderForm.hidden = true;
+  byId('path').textContent = [share, path].filter(Boolean).join(' / ');
+  const list = byId('folders');
+  list.replaceChildren();
+  for (const name of result.folders) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'folder';
+    button.textContent = '📁 ' + name;
+    button.onclick = () => run(() => browse([path, name].filter(Boolean).join('/')), 'folder-status');
+    list.append(button);
+  }
+  if (!canUpload) message('folder-status', 'PhotoFrame cannot write to this folder.', true);
+  else message('folder-status', result.folders.length ? '' : 'This folder has no subfolders.');
+}
+
+async function loadShares() {
+  const result = await api();
+  if (!result.shares.length) {
+    message('folder-status', 'Enable mobile uploads for a network share under Admin → Shares.');
+    return;
+  }
+  for (const item of result.shares) {
+    const option = new Option(item.id + (item.mounted ? '' : ' (not mounted)'), item.id);
+    option.disabled = !item.mounted;
+    shareSelect.add(option);
+  }
+  const available = result.shares.find(item => item.mounted);
+  if (!available) {
+    message('folder-status', 'None of the shares enabled for uploads are currently mounted.', true);
+    return;
+  }
+  shareSelect.value = share = available.id;
+  await browse('');
+}
+
+async function discard(list) {
+  const tokens = list.filter(photo => photo.token && !photo.saved).map(photo => photo.token);
+  if (tokens.length) await api('/discard', {tokens});
+  for (const photo of list) {
+    URL.revokeObjectURL(photo.url);
+    photo.element.remove();
+    photos.splice(photos.indexOf(photo), 1);
+  }
+}
+
+shareSelect.onchange = () => {
+  const next = shareSelect.value;
+  if (photos.some(photo => !photo.saved) && !confirm('Switch shares and discard unsaved photos?')) {
+    shareSelect.value = share;
+    return;
+  }
+  run(async () => {
+    try {
+      await discard([...photos]);
+    } catch (error) {
+      shareSelect.value = share;
+      throw error;
+    }
+    share = next;
+    path = '';
+    canUpload = false;
+    canBrowse = false;
+    folderForm.hidden = true;
+    byId('path').textContent = share;
+    byId('folders').replaceChildren();
+    await browse('');
+  }, 'folder-status');
+};
+
+byId('up').onclick = () => run(() => browse(path.split('/').slice(0, -1).join('/')), 'folder-status');
+function openFolderForm(action) {
+  folderAction = action;
+  folderForm.hidden = false;
+  byId('folder-name').value = action === 'rename-folder' ? path.split('/').pop() : '';
+  byId('folder-name').focus();
+}
+byId('new-folder').onclick = () => openFolderForm('create-folder');
+byId('rename-folder').onclick = () => openFolderForm('rename-folder');
+byId('cancel-folder').onclick = () => { folderForm.hidden = true; };
+folderForm.onsubmit = event => {
+  event.preventDefault();
+  run(async () => {
+    const result = await api('/' + folderAction, {
+      share, path, name:byId('folder-name').value, folder_token:foldersCreated.get(folderKey()),
+    });
+    if (folderAction === 'rename-folder') foldersCreated.delete(folderKey());
+    foldersCreated.set(share + '/' + result.path, result.folder_token);
+    folderForm.hidden = true;
+    await browse(result.path);
+  }, 'folder-status');
+};
+
+function receivePhoto(file, progress) {
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open('POST', '/api/mobile-upload/stage');
+    request.setRequestHeader('Content-Type','application/octet-stream');
+    request.setRequestHeader('X-PhotoFrame-Upload','1');
+    request.setRequestHeader('X-PhotoFrame-Share',share);
+    request.setRequestHeader('X-PhotoFrame-Filename',encodeURIComponent(file.name));
+    request.upload.onprogress = event => {
+      if (event.lengthComputable) progress.value = event.loaded / event.total;
+    };
+    request.onload = () => {
+      const result = request.response;
+      if (request.status >= 200 && request.status < 300 && result?.ok) resolve(result);
+      else reject(new Error(result?.message || 'Could not prepare the photo.'));
+    };
+    request.onerror = () => reject(new Error('Connection lost. Select the photo again.'));
+    request.responseType = 'json';
+    request.send(file);
+  });
+}
+
+function makePreview(file) {
+  const element = document.createElement('article');
+  element.className = 'photo';
+  const url = URL.createObjectURL(file);
+  const image = new Image();
+  image.className = 'thumb';
+  image.loading = 'lazy';
+  image.alt = '';
+  image.onerror = () => {
+    const fallback = document.createElement('span');
+    fallback.className = 'thumb thumb-fallback';
+    fallback.textContent = 'No preview';
+    image.replaceWith(fallback);
+  };
+  image.src = url;
+  const info = document.createElement('div');
+  const original = document.createElement('div');
+  original.className = 'original';
+  original.textContent = file.name;
+  const nameLine = document.createElement('div');
+  nameLine.className = 'name-line';
+  const name = document.createElement('input');
+  name.type = 'text';
+  name.maxLength = 100;
+  name.disabled = true;
+  name.setAttribute('aria-label','New filename for ' + file.name);
+  const extension = document.createElement('span');
+  extension.className = 'extension';
+  nameLine.append(name, extension);
+  const progress = document.createElement('progress');
+  progress.max = 1;
+  progress.value = 0;
+  progress.setAttribute('aria-label','Preparing ' + file.name);
+  const status = document.createElement('div');
+  status.className = 'status';
+  status.textContent = 'Preparing filename…';
+  const remove = document.createElement('button');
+  remove.type = 'button';
+  remove.textContent = 'Remove from selection';
+  remove.disabled = true;
+  const dateLabel = document.createElement('label');
+  dateLabel.className = 'hint';
+  dateLabel.hidden = true;
+  dateLabel.textContent = 'Enter date and time taken ';
+  const date = document.createElement('input');
+  date.type = 'datetime-local';
+  date.step = '1';
+  date.onchange = () => {
+    if (!date.value) return;
+    const [day, time] = date.value.split('T');
+    const clock = time.length === 5 ? time + ':00' : time;
+    name.value = day.replaceAll('-', '~') + ' ' + clock.replaceAll(':', '-');
+  };
+  dateLabel.append(date);
+  const photo = {element, url, name, extension, progress, status, remove, date, dateLabel};
+  remove.onclick = () => run(() => discard([photo]), 'photo-status');
+  info.append(original, nameLine, progress, status, dateLabel, remove);
+  element.append(image, info);
+  byId('photos').append(element);
+  photos.push(photo);
+  return photo;
+}
+
+picker.onchange = () => {
+  const files = Array.from(picker.files);
+  picker.value = '';
+  run(async () => {
+    const selected = files.slice(0, 100 - photos.length);
+    message('photo-status', selected.length < files.length ? 'You can prepare up to 100 photos at a time.' : '');
+    for (const file of selected) {
+      const photo = makePreview(file);
+      try {
+        const result = await receivePhoto(file, photo.progress);
+        photo.token = result.token;
+        photo.name.value = result.name;
+        photo.extension.textContent = result.extension;
+        photo.status.textContent = result.has_date ? 'Named using the date and time taken.' : 'No capture date found. You can edit the filename.';
+        photo.dateLabel.hidden = result.has_date;
+      } catch (error) {
+        photo.status.textContent = error.message;
+        photo.status.dataset.error = 'true';
+      } finally {
+        photo.progress.hidden = true;
+      }
+    }
+  }, 'photo-status');
+};
+
+byId('clear').onclick = () => run(async () => {
+  await discard([...photos]);
+  message('photo-status', '');
+}, 'photo-status');
+
+byId('upload').onclick = () => run(async () => {
+  const pending = photos.filter(photo => photo.token && !photo.saved);
+  const items = pending.map(photo => ({token:photo.token, name:photo.name.value}));
+  message('photo-status', 'Saving to the share…');
+  const result = await api('/commit', {share, path, items});
+  let saved = 0;
+  for (const file of result.files) {
+    const photo = pending.find(item => item.token === file.token);
+    photo.saved = file.ok;
+    if (file.ok) photo.dateLabel.hidden = true;
+    photo.status.textContent = file.ok ? 'Saved as ' + file.name : file.message;
+    photo.status.dataset.error = String(!file.ok);
+    if (file.ok) saved++;
+  }
+  message('photo-status', `Saved ${saved} of ${pending.length} photos.`, saved !== pending.length);
+}, 'photo-status');
+
+run(loadShares, 'folder-status');
+</script>
+</body>
+</html>

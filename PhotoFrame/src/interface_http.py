@@ -15,7 +15,10 @@ import shutil
 import re
 import yaml
 from datetime import datetime
-from PIL import Image
+from socketserver import ThreadingMixIn
+from contextlib import nullcontext
+from PIL import Image, ImageOps
+from PhotoFrame.mobile_upload import MobileUpload, UploadError
 
 try:
     from http.server import BaseHTTPRequestHandler, HTTPServer  # py3
@@ -56,7 +59,22 @@ _UPLOAD_EXTS = frozenset({
     '.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp', '.tiff', '.heic', '.heif',
     '.mp4', '.mkv', '.flv', '.mov', '.avi', '.webm', '.hevc', '.m4v', '.3gp', '.wmv',
 })
-_UPLOAD_MAX_BYTES = 500 * 1024 * 1024  # 500 MB per file
+_action_logger = logging.getLogger('interface_http.UserAction')
+_action_logger.setLevel(logging.INFO)
+_control_actions = {
+    'paused': 'Pause / resume',
+    'next': 'Next item',
+    'back': 'Previous item',
+    'display_is_on': 'Display power',
+    'brightness': 'Brightness',
+    'time_delay': 'Slide duration',
+    'fade_time': 'Fade duration',
+}
+
+
+def _log_user_action(message, *args, failed=False):
+    if logging.getLogger().level <= logging.WARNING:
+        _action_logger.log(logging.WARNING if failed else logging.INFO, message, *args)
 
 
 class ScheduleManager:
@@ -92,14 +110,17 @@ class ScheduleManager:
                     'weekend': {'enabled': False, 'on_time': '08:00', 'off_time': '23:00'}}
 
     def save(self, data):
-        self._schedule = data
+        fd, path = tempfile.mkstemp(dir=os.path.dirname(self._file), suffix='.json.tmp')
         try:
-            with open(self._file, 'w') as f:
+            with os.fdopen(fd, 'w') as f:
                 json.dump(data, f, indent=2)
-            self._last_state = None  # force re-evaluation
-            self._apply_current()
-        except Exception as e:
-            self._logger.warning('Could not save schedule: %s', e)
+            os.replace(path, self._file)
+        finally:
+            if os.path.exists(path):
+                os.unlink(path)
+        self._schedule = data
+        self._last_state = None
+        self._apply_current()
 
     def get(self):
         return dict(self._schedule)
@@ -128,7 +149,7 @@ class ScheduleManager:
         try:
             self._controller.display_is_on = should_on
             self._last_state = should_on
-            self._logger.info('Schedule applied: display %s (now=%s, %s)', 'ON' if should_on else 'OFF', now_hm, 'weekend' if is_weekend else 'weekday')
+            _log_user_action('Display schedule applied: display %s (%s)', 'ON' if should_on else 'OFF', now_hm)
         except Exception as e:
             self._logger.warning('Schedule apply error: %s', e)
 
@@ -143,10 +164,10 @@ class ScheduleManager:
             is_weekend = now_dt.weekday() >= 5
             should_on = self._should_be_on(now_hm, is_weekend)
             if should_on != self._last_state:
-                self._logger.info('Schedule: turning display %s at %s (%s)', 'ON' if should_on else 'OFF', now_hm, 'weekend' if is_weekend else 'weekday')
                 try:
                     self._controller.display_is_on = should_on
                     self._last_state = should_on
+                    _log_user_action('Scheduled display transition: display %s (%s)', 'ON' if should_on else 'OFF', now_hm)
                 except Exception as e:
                     self._logger.warning('Schedule transition error: %s', e)
 
@@ -161,6 +182,7 @@ class ShareManager:
 
     def __init__(self, shares_file, pic_dir='', config_file=''):
         self._shares_file = shares_file
+        self._selection_file = os.path.join(os.path.dirname(shares_file), 'share_selections.json')
         self._pic_dir = os.path.expanduser(pic_dir) if pic_dir else ''
         self._config_file = config_file
         self._logger = logging.getLogger("interface_http.ShareManager")
@@ -173,8 +195,29 @@ class ShareManager:
         return []
 
     def _save(self, shares):
-        with open(self._shares_file, 'w') as f:
-            json.dump(shares, f, indent=2)
+        self._write_json(self._shares_file, shares)
+
+    @staticmethod
+    def _write_json(destination, data):
+        fd, path = tempfile.mkstemp(dir=os.path.dirname(destination), suffix='.json.tmp')
+        try:
+            with os.fdopen(fd, 'w') as file:
+                json.dump(data, file, indent=2)
+            os.replace(path, destination)
+        finally:
+            if os.path.exists(path):
+                os.unlink(path)
+
+    @staticmethod
+    def _share_key(share):
+        return json.dumps([share[key] for key in ('id', 'type', 'host', 'share')])
+
+    def _saved_selections(self):
+        try:
+            with open(self._selection_file) as file:
+                return json.load(file)
+        except FileNotFoundError:
+            return {}
 
     def _get_mounted_paths(self):
         try:
@@ -197,9 +240,40 @@ class ShareManager:
             entry = {k: v for k, v in s.items() if k != 'password'}
             entry['has_password'] = bool(s.get('password'))
             entry['mounted'] = os.path.normpath(s['mountpoint']) in mounted
+            entry['access'] = self._folder_access(s['mountpoint']) if entry['mounted'] else None
             entry.setdefault('selected_folders', [])
+            entry.setdefault('mobile_upload', False)
             result.append(entry)
         return result
+
+    @staticmethod
+    def _folder_access(path):
+        if not os.access(path, os.R_OK | os.X_OK):
+            return 'none'
+        return 'rw' if os.access(path, os.W_OK | os.X_OK) else 'ro'
+
+    def set_mobile_upload(self, share_id, enabled):
+        shares = self._load()
+        share = next((entry for entry in shares if entry['id'] == share_id), None)
+        if share is None:
+            raise UploadError('Share not found', 404)
+        share['mobile_upload'] = enabled
+        self._save(shares)
+
+    def mobile_upload_targets(self):
+        return [
+            {'id': share['id'], 'mounted': os.path.ismount(os.path.realpath(share['mountpoint']))}
+            for share in self._load() if share.get('mobile_upload') is True
+        ]
+
+    def mobile_upload_root(self, share_id):
+        share = next((entry for entry in self._load() if entry['id'] == share_id), None)
+        if not share or share.get('mobile_upload') is not True:
+            raise UploadError('Mobile uploads are not allowed on this share', 403)
+        root = os.path.realpath(share['mountpoint'])
+        if not os.path.ismount(root):
+            raise UploadError('This share is not mounted', 409)
+        return root
 
     def add_share(self, share_id, share_type, host, share_path, mountpoint='', username='', password='', options=''):
         if not share_id or not all(c.isalnum() or c in '-_' for c in share_id):
@@ -222,13 +296,15 @@ class ShareManager:
             'username': username,
             'password': password,
             'options': options,
-            'selected_folders': [],
         }
+        share['selected_folders'] = self._saved_selections().get(self._share_key(share), [])
         self._logger.info('Adding share %s (%s %s:%s -> %s)', share_id, share_type, host, share_path, mountpoint)
         ok, msg = self._do_mount(share)
-        self._logger.info('Add share %s: %s - %s', share_id, 'OK' if ok else 'FAIL', msg)
+        self._logger.info('Add share %s: %s', share_id, 'OK' if ok else 'FAIL')
         shares.append(share)
         self._save(shares)
+        if ok:
+            self._restore_folder_links(share)
         return ok, msg
 
     def remove_share(self, share_id):
@@ -237,6 +313,9 @@ class ShareManager:
         if not share:
             return False, "Share not found"
         self._logger.info('Removing share %s', share_id)
+        selections = self._saved_selections()
+        selections[self._share_key(share)] = share.get('selected_folders', [])
+        self._write_json(self._selection_file, selections)
         # Remove symlinks for this share
         self._remove_symlinks(share_id, share.get('selected_folders', []))
         link_dir = self._symlink_dir(share_id)
@@ -261,19 +340,20 @@ class ShareManager:
         shares = self._load()
         share = next((s for s in shares if s['id'] == share_id), None)
         if not share:
-            return False, 'Share not found', []
+            return False, 'Share not found', [], None
         mountpoint = os.path.normpath(share['mountpoint'])
         if not os.path.ismount(mountpoint):
-            return False, 'Share is not mounted', []
+            return False, 'Share is not mounted', [], None
         if path:
             full = os.path.normpath(os.path.join(mountpoint, path))
             if not full.startswith(mountpoint + os.sep) and full != mountpoint:
-                return False, 'Invalid path', []
+                return False, 'Invalid path', [], None
         else:
             full = mountpoint
         if not os.path.isdir(full):
-            return False, 'Path not found', []
+            return False, 'Path not found', [], None
         try:
+            access = self._folder_access(full)
             entries = []
             # At root level: add special entry for files directly in the share root
             if not path:
@@ -293,7 +373,7 @@ class ShareManager:
                 if root_photos or root_videos:
                     entries.append({'name': '¦ Share root (files directly in root)', 'path': '.',
                                     'has_children': False, 'photos': root_photos,
-                                    'videos': root_videos, 'is_root': True})
+                                    'videos': root_videos, 'is_root': True, 'access': access})
             for name in sorted(os.listdir(full)):
                 if name.startswith('.'):
                     continue
@@ -320,10 +400,10 @@ class ShareManager:
                 except PermissionError:
                     pass
                 entries.append({'name': name, 'path': rel, 'has_children': has_children,
-                                'photos': photos, 'videos': videos})
-            return True, 'ok', entries
+                                'photos': photos, 'videos': videos, 'access': self._folder_access(child)})
+            return True, 'ok', entries, access
         except PermissionError as e:
-            return False, str(e), []
+            return False, str(e), [], None
 
     def save_folders(self, share_id, folders):
         shares = self._load()
@@ -332,32 +412,52 @@ class ShareManager:
             return False, 'Share not found'
         if not self._pic_dir:
             return False, 'pic_dir not configured'
-        mountpoint = os.path.normpath(share['mountpoint'])
         old_folders = set(share.get('selected_folders', []))
         new_folders = set(folders)
-        # Remove symlinks for deselected folders
         self._remove_symlinks(share_id, old_folders - new_folders)
-        # Create symlinks for newly selected folders
-        link_dir = self._symlink_dir(share_id)
-        os.makedirs(link_dir, exist_ok=True)
-        for rel in sorted(new_folders - old_folders):
-            if rel == '.':
-                src = mountpoint  # root of the share
-            else:
-                src = os.path.normpath(os.path.join(mountpoint, rel))
-                if not src.startswith(mountpoint + os.sep):
-                    continue  # security check
-            link = self._symlink_path(share_id, rel)
-            if not os.path.exists(link) and not os.path.islink(link):
-                try:
-                    os.symlink(src, link)
-                except Exception as e:
-                    self._logger.warning('symlink error %s: %s', link, e)
         share['selected_folders'] = sorted(new_folders)
         self._save(shares)
+        self._restore_folder_links(share)
         if new_folders:
             self._ensure_follow_links()
         return True, f'Saved {len(new_folders)} folders'
+
+    def restore_mounted_folders(self):
+        for share in self._load():
+            self._restore_folder_links(share)
+
+    def _restore_folder_links(self, share):
+        folders = share.get('selected_folders', [])
+        mountpoint = os.path.abspath(share['mountpoint'])
+        if not folders or not self._pic_dir or not os.path.ismount(mountpoint):
+            return
+        link_dir = self._symlink_dir(share['id'])
+        if os.path.islink(link_dir):
+            self._logger.warning('Cannot restore share folders through linked directory %r', link_dir)
+            return
+        try:
+            os.makedirs(link_dir, exist_ok=True)
+        except OSError as error:
+            self._logger.warning('Could not create playback folder %r: %s', link_dir, error)
+            return
+        restored = 0
+        for rel in folders:
+            src = os.path.normpath(os.path.join(mountpoint, rel))
+            if os.path.commonpath((mountpoint, src)) != mountpoint or not os.path.isdir(src):
+                self._logger.warning('Selected share folder unavailable: share=%r, path=%r', share['id'], rel)
+                continue
+            link = self._symlink_path(share['id'], rel)
+            try:
+                os.symlink(src, link)
+                restored += 1
+            except FileExistsError:
+                if not os.path.islink(link) or os.path.realpath(link) != os.path.realpath(src):
+                    self._logger.warning('Share folder link conflicts with existing path %r', link)
+            except OSError as error:
+                self._logger.warning('Could not restore share folder link %r: %s', link, error)
+        if restored:
+            _log_user_action('Restored %d playback folder links for share %r', restored, share['id'])
+            self._ensure_follow_links()
 
     def _ensure_follow_links(self):
         """Set follow_links: True in config YAML so PhotoFrame follows symlinks to share folders."""
@@ -389,6 +489,8 @@ class ShareManager:
         return os.path.join(self._symlink_dir(share_id), safe)
 
     def _remove_symlinks(self, share_id, folders):
+        if not self._pic_dir or os.path.islink(self._symlink_dir(share_id)):
+            return
         for rel in folders:
             link = self._symlink_path(share_id, rel)
             if os.path.islink(link):
@@ -402,7 +504,10 @@ class ShareManager:
         share = next((s for s in shares if s['id'] == share_id), None)
         if not share:
             return False, "Share not found"
-        return self._do_mount(share)
+        ok, message = self._do_mount(share)
+        if ok:
+            self._restore_folder_links(share)
+        return ok, message
 
     def unmount_share(self, share_id):
         shares = self._load()
@@ -413,6 +518,8 @@ class ShareManager:
 
     def _do_mount(self, share):
         mountpoint = share['mountpoint']
+        if os.path.ismount(mountpoint):
+            return True, 'Already mounted'
         os.makedirs(mountpoint, exist_ok=True)
         self._logger.info('Mounting %s %s:%s -> %s', share['type'].upper(), share['host'], share['share'], mountpoint)
         if share['type'] == 'smb':
@@ -424,7 +531,7 @@ class ShareManager:
         if ok:
             self._logger.info('Mount OK: %s', mountpoint)
         else:
-            self._logger.warning('Mount FAIL: %s – %s', mountpoint, msg)
+            self._logger.warning('Mount failed: %s', mountpoint)
         return ok, msg
 
     def _mount_smb(self, share, mountpoint):
@@ -567,6 +674,9 @@ class RequestHandler(BaseHTTPRequestHandler):
         try:
             # Admin API routes
             pure_path = self.path.split("?")[0]
+            if pure_path == '/preview':
+                self._serve_preview()
+                return
             if pure_path.startswith('/api/'):
                 qs = {}
                 if '?' in self.path:
@@ -622,7 +732,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 if (not is_bytes and os.path.isfile(page)) or is_bytes:
                     self.send_response(200)
                     self.send_header('Content-type', content_type)
-                    file_size = os.path.getsize(page)
+                    file_size = len(page_bytes) if is_bytes else os.path.getsize(page)
                     self.send_header('Content-Length', str(file_size))
                     filename = os.path.basename(page)
                     if is_bytes:
@@ -644,43 +754,9 @@ class RequestHandler(BaseHTTPRequestHandler):
                                 self.wfile.write(chunk)
                     self.connection.close()
                     page_ok = True
-            else:  # server type request - get or set info
-                start_time = time.time()
-                message = {}
-                self.send_response(200)
-                self.server._logger.debug('http request from: ' + self.client_address[0])
-
-                for key, value in dict(urlparse.parse_qsl(path_split[1], True)).items():
-                    self.send_header('Content-type', 'text')
-                    self.end_headers()
-                    if key == "all":
-                        for subkey in self.server._setters:
-                            message[subkey] = getattr(self.server._controller, subkey)
-                    elif key in dir(self.server._controller):
-                        if value != "" or key in ("subdirectory", "location_filter", "tags_filter"):  # parse_qsl can return empty string for value when just querying
-                            lwr_val = value.lower()
-                            if lwr_val in ("true", "on", "yes"):  # this only works for simple values *not* json style kwargs # noqa: E501
-                                value = True
-                            elif lwr_val in ("false", "off", "no"):
-                                value = False
-                            try:
-                                if key in self.server._setters:
-                                    setattr(self.server._controller, key, value)
-                                else:
-                                    value = value.replace("\'", "\"")  # only " permitted in json
-                                    # value must be json kwargs
-                                    getattr(self.server._controller, key)(**json.loads(value))
-                            except Exception as e:
-                                message['ERROR'] = 'Excepton:{}>{};'.format(key, e)
-                        if key in self.server._setters:  # can get info back from controller TODO
-                            message[key] = getattr(self.server._controller, key)
-
-                    self.wfile.write(bytes(json.dumps(message), "utf8"))
-                    self.connection.close()
-                    page_ok = True
-
-                self.server._logger.info(message)
-                self.server._logger.debug("request finished in:  %s seconds" % (time.time() - start_time))
+            else:
+                self._handle_controls(path_split[1])
+                return
             if not page_ok:
                 self.send_response(404)
                 self.connection.close()
@@ -694,6 +770,68 @@ class RequestHandler(BaseHTTPRequestHandler):
     def log_request(self, code):
         pass
 
+    def _handle_controls(self, query):
+        ctrl = self.server._controller
+        setters = self.server._setters
+        params = dict(urlparse.parse_qsl(query, True))
+        allow_empty = ('subdirectory', 'location_filter', 'tags_filter')
+        mutates = any(key != 'all' and (value or key in allow_empty) for key, value in params.items())
+        message = {}
+        with self.server._controls_lock if mutates else nullcontext():
+            for key, value in params.items():
+                if key == 'all':
+                    message.update((setting, getattr(ctrl, setting)) for setting in setters)
+                    message['current_path'] = ctrl.get_current_path()
+                elif key in dir(ctrl):
+                    if value or key in allow_empty:
+                        if value.lower() in ('true', 'on', 'yes'):
+                            value = True
+                        elif value.lower() in ('false', 'off', 'no'):
+                            value = False
+                        try:
+                            if key in setters:
+                                setattr(ctrl, key, value)
+                                if key in _control_actions:
+                                    _log_user_action('Controls: %s = %r', _control_actions[key], getattr(ctrl, key))
+                            else:
+                                getattr(ctrl, key)(**json.loads(value.replace("'", '"')))
+                                if key in _control_actions:
+                                    _log_user_action('Controls: %s requested', _control_actions[key])
+                        except Exception as error:
+                            if key in _control_actions:
+                                _log_user_action('Controls: %s failed (%s)', _control_actions[key],
+                                                 type(error).__name__, failed=True)
+                            message['ERROR'] = 'Excepton:{}>{};'.format(key, error)
+                    if key in setters:
+                        message[key] = getattr(ctrl, key)
+        self._send_json(200, message)
+
+    def _serve_preview(self):
+        ctrl = self.server._controller
+        source = ctrl.get_photo_preview()
+        current = ctrl.get_current_path()
+        try:
+            if source and source[0] == current:
+                image = source[1]
+                contents = self.server.photo_preview_bytes((current, id(image)), image)
+            elif current and os.path.splitext(current)[1].lower() in ShareManager._VIDEO_EXTS:
+                frame = os.path.splitext(current)[0] + '.1.frame'
+                key = (frame, os.stat(frame).st_mtime_ns)
+                contents = self.server.photo_preview_bytes(key, None, frame)
+            else:
+                raise FileNotFoundError
+        except (OSError, ValueError):
+            self.send_response(503)
+            self.send_header('Content-Length', '0')
+            self.end_headers()
+            return
+        self.send_response(200)
+        self.send_header('Content-Type', 'image/jpeg')
+        self.send_header('Content-Length', str(len(contents)))
+        self.send_header('Cache-Control', 'no-store')
+        self.end_headers()
+        self.wfile.write(contents)
+
     def do_POST(self):
         if not self.do_AUTHHEAD():
             source_ip = self.client_address[0]
@@ -702,10 +840,17 @@ class RequestHandler(BaseHTTPRequestHandler):
         try:
             pure_path = self.path.split("?")[0]
             if pure_path.startswith('/api/'):
+                if pure_path == '/api/mobile-upload/stage':
+                    with self.server._upload_lock:
+                        self._stage_mobile_photo()
+                    return
                 if pure_path == '/api/upload':
-                    self._api_upload_multipart()
+                    self._send_json(405, {'ok': False, 'message': 'Use the mobile upload page'})
                     return
                 content_length = int(self.headers.get('Content-Length', 0))
+                if pure_path.startswith('/api/mobile-upload') and not 0 <= content_length <= 65536:
+                    self._send_json(413, {'ok': False, 'message': 'Upload metadata is too large'})
+                    return
                 body = self.rfile.read(content_length) if content_length > 0 else b'{}'
                 try:
                     data = json.loads(body) if body.strip() else {}
@@ -749,27 +894,55 @@ class RequestHandler(BaseHTTPRequestHandler):
         parts = [p for p in path.strip('/').split('/') if p]
         # parts[0] == 'api', parts[1] == resource, ...
         resource = parts[1] if len(parts) > 1 else ''
+        lock = self.server._mutation_locks.get(resource) if method in ('POST', 'DELETE') else None
+        with lock if lock is not None else nullcontext():
+            # Share mutations can update both shares.json and the main config.
+            with self.server._config_lock if lock is not None and resource == 'shares' else nullcontext():
+                self._dispatch_api(method, resource, parts[2:], data)
 
+    def _dispatch_api(self, method, resource, sub_parts, data):
         if resource == 'config':
-            self._api_config(method, parts[2:], data)
+            self._api_config(method, sub_parts, data)
         elif resource == 'restart':
             self._api_restart(method)
         elif resource == 'rescan':
             self._api_rescan(method)
         elif resource == 'playback-folder':
             self._api_playback_folder(method, data)
+        elif resource == 'playlist':
+            self._api_playlist(method, sub_parts, data)
         elif resource == 'shares':
-            self._api_shares(method, parts[2:], data)
+            self._api_shares(method, sub_parts, data)
         elif resource == 'network':
             self._api_network(method, data)
         elif resource == 'log':
             self._api_log(method, data)
         elif resource == 'upload':
-            self._api_upload(method, parts[2:], data)
+            self._api_upload(method, sub_parts, data)
+        elif resource == 'mobile-upload':
+            self._api_mobile_upload(method, sub_parts, data)
         elif resource == 'schedule':
             self._api_schedule(method, data)
         else:
             self._send_json(404, {'error': 'Unknown API endpoint'})
+
+    def _api_playlist(self, method, sub_parts, data):
+        ctrl = self.server._controller
+        if method == 'GET' and not sub_parts:
+            self._send_json(200, ctrl.get_playlist(data.get('revision')))
+        elif method == 'POST' and sub_parts == ['select']:
+            try:
+                index = data.get('index')
+                if type(index) is not int:
+                    raise ValueError('Playlist index must be an integer')
+                ctrl.select_file(index, data.get('revision'))
+                _log_user_action('Playlist item selected: position=%d', index + 1)
+                self._send_json(200, {'ok': True})
+            except (TypeError, ValueError, IndexError) as e:
+                _log_user_action('Playlist item selection rejected', failed=True)
+                self._send_json(400, {'ok': False, 'message': str(e)})
+        else:
+            self._send_json(405, {'error': 'Method not allowed'})
 
     def _api_config(self, method, sub_parts, data):
         config_file = self.server._config_file
@@ -789,17 +962,23 @@ class RequestHandler(BaseHTTPRequestHandler):
                     with open(config_file, 'r') as f:
                         cfg = yaml.safe_load(f)
                     # Deep merge submitted data into current config
+                    changed = []
                     for section in ('viewer', 'model', 'http'):
                         if section in data:
-                            cfg.setdefault(section, {}).update(data[section])
+                            current = cfg.setdefault(section, {})
+                            changed.extend(f'{section}.{key}' for key, value in data[section].items()
+                                           if key not in current or current[key] != value)
+                            current.update(data[section])
                     new_yaml = yaml.dump(cfg, allow_unicode=True, default_flow_style=False, sort_keys=False)
                     dir_ = os.path.dirname(config_file)
                     fd, tmp = tempfile.mkstemp(dir=dir_, suffix='.yaml.tmp')
                     with os.fdopen(fd, 'w') as f:
                         f.write(new_yaml)
                     shutil.move(tmp, config_file)
+                    _log_user_action('Configuration saved: changed settings=%r', sorted(changed))
                     self._send_json(200, {'ok': True, 'message': 'Saved – restart to apply changes'})
                 except Exception as e:
+                    _log_user_action('Configuration save failed (%s)', type(e).__name__, failed=True)
                     self._send_json(500, {'error': str(e)})
             else:
                 self._send_json(405, {'error': 'Method not allowed'})
@@ -817,6 +996,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 try:
                     yaml.safe_load(content)
                 except yaml.YAMLError as e:
+                    _log_user_action('Configuration save rejected: invalid YAML', failed=True)
                     self._send_json(400, {'error': 'Invalid YAML: {}'.format(e)})
                     return
                 try:
@@ -825,8 +1005,10 @@ class RequestHandler(BaseHTTPRequestHandler):
                     with os.fdopen(fd, 'w') as f:
                         f.write(content)
                     shutil.move(tmp, config_file)
+                    _log_user_action('Configuration saved: YAML replaced')
                     self._send_json(200, {'ok': True, 'message': 'Config saved – restart to apply'})
                 except Exception as e:
+                    _log_user_action('Configuration save failed (%s)', type(e).__name__, failed=True)
                     self._send_json(500, {'error': str(e)})
             else:
                 self._send_json(405, {'error': 'Method not allowed'})
@@ -848,6 +1030,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         try:
             rel = str(data.get('path', '') or '').strip().strip('/\\')
             play_now = bool(data.get('play_now', True))
+            continue_library = data.get('continue_library') is True
             if rel:
                 safe = os.path.normpath(rel)
                 if safe == '.' or safe.startswith('..') or os.path.isabs(safe):
@@ -875,15 +1058,36 @@ class RequestHandler(BaseHTTPRequestHandler):
                 except Exception:
                     pass
             try:
-                ctrl.update_image_cache()
+                ctrl.update_image_cache(force=continue_library)
             except Exception as e:
                 self.server._logger.warning('Playback folder cache update failed: %s', e)
-            setattr(ctrl, 'subdirectory', rel)
-            if play_now:
+                if continue_library:
+                    self._send_json(500, {'ok': False, 'message': 'Could not refresh the photo library'})
+                    return
+            folder_label = rel or 'entire library'
+            playback_logger = self.server._playback_logger
+            log_playback = logging.getLogger().level <= logging.WARNING
+            if continue_library:
                 try:
+                    start_path = ctrl.go_to_library_folder(rel)
+                except ValueError as e:
+                    if log_playback:
+                        playback_logger.warning('Start here rejected for folder %r: %s', folder_label, e)
+                    self._send_json(404, {'ok': False, 'message': str(e)})
+                    return
+            else:
+                ctrl.subdirectory = rel
+                if play_now:
                     ctrl.next()
-                except Exception:
-                    pass
+            if log_playback:
+                if continue_library:
+                    playback_logger.info(
+                        'Start here: folder=%r, first file=%r, scope=entire library', folder_label, start_path
+                    )
+                elif play_now:
+                    playback_logger.info('Play now: folder=%r', folder_label)
+                else:
+                    playback_logger.info('Apply playback folder: folder=%r', folder_label)
             count = 0
             try:
                 count = ctrl.get_number_of_files()
@@ -891,7 +1095,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 pass
             self._send_json(200, {
                 'ok': True,
-                'path': rel,
+                'path': '' if continue_library else rel,
                 'files': count,
                 'message': 'Playback switched'
             })
@@ -926,7 +1130,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                         self._send_json(400, {'error': f'Missing {slot}.{t}'}); return
                     if not re.match(r'^\d{2}:\d{2}$', str(data[slot][t])):
                         self._send_json(400, {'error': f'Invalid format {slot}.{t} (use HH:MM)'}); return
-            mgr.save({
+            schedule = {
                 'enabled': bool(data['enabled']),
                 'weekday': {
                     'enabled': bool(data['weekday'].get('enabled', True)),
@@ -938,7 +1142,14 @@ class RequestHandler(BaseHTTPRequestHandler):
                     'on_time': data['weekend']['on_time'],
                     'off_time': data['weekend']['off_time'],
                 },
-            })
+            }
+            try:
+                mgr.save(schedule)
+            except OSError as e:
+                _log_user_action('Display schedule save failed (%s)', type(e).__name__, failed=True)
+                self._send_json(500, {'ok': False, 'error': 'Could not save display schedule'})
+                return
+            _log_user_action('Display schedule saved: %s', schedule)
             self._send_json(200, {'ok': True})
         else:
             self._send_json(405, {'error': 'Method not allowed'})
@@ -947,6 +1158,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         if method != 'POST':
             self._send_json(405, {'error': 'Method not allowed'})
             return
+        _log_user_action('PhotoFrame restart requested from administration')
         self._send_json(200, {'ok': True, 'message': 'Restarting...'})
         def _do_restart():
             time.sleep(0.5)
@@ -969,6 +1181,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                     password=data.get('password', ''),
                     options=data.get('options', ''),
                 )
+                _log_user_action('Add share: id=%r, success=%s', data.get('id', ''), ok, failed=not ok)
                 if ok:
                     self._trigger_rescan()
                 self._send_json(200 if ok else 400, {'ok': ok, 'message': msg})
@@ -979,27 +1192,46 @@ class RequestHandler(BaseHTTPRequestHandler):
             action = sub_parts[1] if len(sub_parts) > 1 else None
             if method == 'DELETE' and action is None:
                 ok, msg = mgr.remove_share(share_id)
+                _log_user_action('Remove share: id=%r, success=%s', share_id, ok, failed=not ok)
                 if ok:
                     self._trigger_rescan()
                 self._send_json(200 if ok else 400, {'ok': ok, 'message': msg})
             elif method == 'POST' and action == 'mount':
                 ok, msg = mgr.mount_share(share_id)
+                _log_user_action('Mount share: id=%r, success=%s', share_id, ok, failed=not ok)
                 if ok:
                     self._trigger_rescan()
                 self._send_json(200 if ok else 400, {'ok': ok, 'message': msg})
             elif method == 'POST' and action == 'unmount':
                 ok, msg = mgr.unmount_share(share_id)
+                _log_user_action('Unmount share: id=%r, success=%s', share_id, ok, failed=not ok)
                 self._send_json(200 if ok else 400, {'ok': ok, 'message': msg})
             elif method == 'GET' and action == 'browse':
                 path = data.get('path', '')
-                ok, msg, entries = mgr.browse(share_id, path)
-                self._send_json(200 if ok else 400, {'ok': ok, 'message': msg, 'entries': entries})
+                ok, msg, entries, access = mgr.browse(share_id, path)
+                self._send_json(200 if ok else 400, {
+                    'ok': ok, 'message': msg, 'entries': entries, 'access': access,
+                })
             elif method == 'POST' and action == 'folders':
                 folders = data.get('folders', [])
                 ok, msg = mgr.save_folders(share_id, folders)
+                _log_user_action('Save shared folders: id=%r, count=%d, success=%s',
+                                 share_id, len(folders), ok, failed=not ok)
                 if ok:
                     self._trigger_rescan()
                 self._send_json(200 if ok else 400, {'ok': ok, 'message': msg})
+            elif method == 'POST' and action == 'mobile-upload':
+                if (self.headers.get('X-PhotoFrame-Upload') != '1' or not isinstance(data, dict)
+                        or type(data.get('enabled')) is not bool):
+                    self._send_json(400, {'ok': False, 'message': 'Invalid upload permission'})
+                    return
+                try:
+                    mgr.set_mobile_upload(share_id, data['enabled'])
+                except UploadError as error:
+                    self._send_json(error.status, {'ok': False, 'message': str(error)})
+                else:
+                    _log_user_action('Mobile upload permission: share=%r, enabled=%s', share_id, data['enabled'])
+                    self._send_json(200, {'ok': True})
             else:
                 self._send_json(405, {'error': 'Method not allowed'})
 
@@ -1013,8 +1245,14 @@ class RequestHandler(BaseHTTPRequestHandler):
             lines = []
             if os.path.exists(log_file):
                 try:
-                    with open(log_file, 'r', errors='replace') as f:
-                        lines = f.readlines()[-300:]
+                    with open(log_file, 'rb') as f:
+                        size = f.seek(0, os.SEEK_END)
+                        start = max(0, size - 256 * 1024)
+                        f.seek(start)
+                        tail = f.read(256 * 1024)
+                    if start:
+                        tail = tail.partition(b'\n')[2]
+                    lines = tail.decode('utf-8', errors='replace').splitlines()[-300:]
                 except Exception as e:
                     lines = ['(log read error: {})'.format(e)]
             root = logging.getLogger()
@@ -1029,13 +1267,17 @@ class RequestHandler(BaseHTTPRequestHandler):
             if action == 'clear':
                 try:
                     open(log_file, 'w').close()
+                    _action_logger.info('Log cleared from administration')
                     self._send_json(200, {'ok': True, 'message': 'Log cleared'})
                 except Exception as e:
+                    _log_user_action('Could not clear log (%s)', type(e).__name__, failed=True)
                     self._send_json(200, {'ok': False, 'message': str(e)})
             elif action == 'set_level':
                 level_name = str(data.get('level', 'WARNING')).upper()
-                level = getattr(logging, level_name, logging.WARNING)
-                logging.getLogger().setLevel(level)
+                if level_name not in ('DEBUG', 'INFO', 'WARNING', 'ERROR', 'CRITICAL'):
+                    self._send_json(400, {'ok': False, 'message': 'Invalid log level'})
+                    return
+                level = getattr(logging, level_name)
                 label = 'off' if level == logging.CRITICAL else level_name
                 # Persist to config YAML so it survives restart
                 config_file = self.server._config_file
@@ -1051,11 +1293,18 @@ class RequestHandler(BaseHTTPRequestHandler):
                             f.write(_new_yaml)
                         shutil.move(_tmp, config_file)
                     except Exception as _e:
-                        self._logger.warning('Could not persist log_level: %s', _e)
+                        _action_logger.warning('Could not save log level (%s)', type(_e).__name__)
+                        self._send_json(500, {'ok': False, 'message': 'Could not save log level'})
+                        return
+                root = logging.getLogger()
+                old_level = logging.getLevelName(root.level)
+                root.setLevel(level)
+                _action_logger.info('Log level changed: %s to %s', old_level, label)
                 self._send_json(200, {'ok': True, 'message': 'Log level: ' + label})
             elif action == 'set_enabled':
                 enabled = bool(data.get('value', True))
                 logging.getLogger().setLevel(logging.DEBUG if enabled else logging.CRITICAL)
+                _action_logger.info('Logging %s from administration', 'enabled' if enabled else 'disabled')
                 self._send_json(200, {'ok': True, 'message': 'Logging ' + ('enabled' if enabled else 'disabled')})
             else:
                 self._send_json(400, {'error': 'Unknown action'})
@@ -1069,10 +1318,17 @@ class RequestHandler(BaseHTTPRequestHandler):
             except Exception as e:
                 self._send_json(500, {'error': str(e)})
         elif method == 'POST':
+            action = data.get('action')
+            known_actions = ('wifi_enable', 'wifi_disable', 'wifi_connect', 'set_eth')
+            action_label = action if action in known_actions else 'unknown'
             try:
+                _log_user_action('Network action requested: %s', action_label)
                 result = self._net_apply(data)
+                _log_user_action('Network action result: %s, success=%s', action_label,
+                                 bool(result.get('ok')), failed=not result.get('ok'))
                 self._send_json(200, result)
             except Exception as e:
+                _log_user_action('Network action failed: %s (%s)', action_label, type(e).__name__, failed=True)
                 self._send_json(500, {'error': str(e)})
         else:
             self._send_json(405, {'error': 'Method not allowed'})
@@ -1290,122 +1546,9 @@ class RequestHandler(BaseHTTPRequestHandler):
         else:
             return {'ok': False, 'message': 'Unknown action: {}'.format(action)}
 
-    def _api_upload_multipart(self):
-        """Handle multipart/form-data file upload to the Pictures directory."""
-        upload_dir = self.server._upload_dir
-        try:
-            content_type = self.headers.get('Content-Type', '')
-            content_length = int(self.headers.get('Content-Length', 0))
-            if content_length > 2 * 1024 * 1024 * 1024:
-                self._send_json(413, {'ok': False, 'message': 'Request too large (max 2 GB)'})
-                return
-            # Extract multipart boundary from Content-Type header
-            boundary = None
-            for token in content_type.split(';'):
-                token = token.strip()
-                if token.lower().startswith('boundary='):
-                    boundary = token[9:].strip().strip('"')
-                    break
-            if not boundary:
-                self._send_json(400, {'ok': False, 'message': 'Missing multipart boundary'})
-                return
-            body = self.rfile.read(content_length)
-            # Split on CRLF+--+boundary to avoid false matches inside binary payloads
-            sep = b'\r\n--' + boundary.encode('ascii')
-            chunks = (b'\r\n' + body).split(sep)
-            fields = {}
-            file_parts = []
-            for chunk in chunks[1:]:
-                if chunk.startswith(b'--'):
-                    break  # closing boundary (--boundary--)
-                if chunk.startswith(b'\r\n'):
-                    chunk = chunk[2:]
-                hdr_end = chunk.find(b'\r\n\r\n')
-                if hdr_end == -1:
-                    continue
-                hdr = {}
-                for line in chunk[:hdr_end].split(b'\r\n'):
-                    if b':' in line:
-                        k, _, v = line.partition(b':')
-                        hdr[k.strip().lower().decode('ascii', errors='replace')] = v.strip()
-                data_bytes = chunk[hdr_end + 4:]
-                cd = hdr.get('content-disposition', b'').decode('utf-8', errors='replace')
-                name = filename = None
-                for token in cd.split(';'):
-                    token = token.strip()
-                    if token.startswith('name='):
-                        name = token[5:].strip('"')
-                    elif token.startswith('filename='):
-                        filename = token[9:].strip('"')
-                if name == 'file' and filename:
-                    file_parts.append((filename, data_bytes))
-                elif name:
-                    fields[name] = data_bytes.decode('utf-8', errors='replace').strip()
-            subdir = fields.get('subdir', '').strip().strip('/')
-            if subdir:
-                safe_subdir = os.path.normpath(subdir)
-                if safe_subdir.startswith('..') or os.path.isabs(safe_subdir):
-                    self._send_json(400, {'ok': False, 'message': 'Invalid subdirectory'})
-                    return
-                target_dir = os.path.join(upload_dir, safe_subdir)
-            else:
-                target_dir = upload_dir
-            os.makedirs(target_dir, exist_ok=True)
-            results = []
-            for filename, file_data in file_parts:
-                fname = os.path.basename(filename.replace('\\', '/'))
-                ext = os.path.splitext(fname)[1].lower()
-                if ext not in _UPLOAD_EXTS:
-                    results.append({'name': fname, 'ok': False,
-                                    'message': 'Unsupported format: {}'.format(ext)})
-                    continue
-                safe = ''.join(c for c in os.path.splitext(fname)[0] if c.isalnum() or c in ' ._-')
-                safe = (safe.strip() or 'upload') + ext
-                dest = os.path.join(target_dir, safe)
-                if os.path.exists(dest):
-                    base, ex = os.path.splitext(safe)
-                    n = 1
-                    while os.path.exists(os.path.join(target_dir, '{}_{}{}'.format(base, n, ex))):
-                        n += 1
-                    dest = os.path.join(target_dir, '{}_{}{}'.format(base, n, ex))
-                if len(file_data) > _UPLOAD_MAX_BYTES:
-                    results.append({'name': fname, 'ok': False,
-                                    'message': 'File too large (max 500 MB)'})
-                    continue
-                with open(dest, 'wb') as f:
-                    f.write(file_data)
-                results.append({'name': os.path.basename(dest), 'ok': True,
-                                'message': 'Uploaded ({:.1f} MB)'.format(len(file_data) / 1048576)})
-            if any(r['ok'] for r in results):
-                self._trigger_rescan()
-            self._send_json(200, {'ok': True, 'files': results})
-        except Exception as e:
-            self.server._logger.warning('Upload error: %s', e)
-            self._send_json(500, {'ok': False, 'message': str(e)})
-
     def _api_upload(self, method, sub_parts, data):
-        """GET /api/upload[?path=...] – list; DELETE /api/upload?path=... – remove file."""
+        """Browse the playback library for the folder chooser."""
         upload_dir = self.server._upload_dir
-        if method == 'DELETE':
-            rel = data.get('path', '').strip().strip('/')
-            if not rel:
-                self._send_json(400, {'error': 'Missing path parameter'})
-                return
-            safe = os.path.normpath(rel)
-            if safe.startswith('..') or os.path.isabs(safe):
-                self._send_json(400, {'error': 'Invalid path'})
-                return
-            target = os.path.join(upload_dir, safe)
-            if not os.path.isfile(target):
-                self._send_json(404, {'error': 'File does not exist'})
-                return
-            try:
-                os.remove(target)
-                self._trigger_rescan()
-                self._send_json(200, {'ok': True})
-            except Exception as e:
-                self._send_json(500, {'error': str(e)})
-            return
         if method != 'GET':
             self._send_json(405, {'error': 'Method not allowed'})
             return
@@ -1434,29 +1577,114 @@ class RequestHandler(BaseHTTPRequestHandler):
         except Exception as e:
             self._send_json(500, {'error': str(e)})
 
-    def _trigger_rescan(self):
+    def _stage_mobile_photo(self):
+        if self.headers.get('X-PhotoFrame-Upload') != '1':
+            self._send_json(403, {'ok': False, 'message': 'Use the mobile upload page'})
+            return
         try:
-            ctrl = self.server._controller
-            # Run an immediate image cache scan in background so new symlinks are found
-            def _do_rescan():
-                try:
-                    # Ensure the running ImageCache follows symlinks (may have started with False)
-                    ctrl.set_follow_links(True)
-                except Exception:
-                    pass
-                try:
-                    ctrl.update_image_cache()
-                except Exception:
-                    pass
-                try:
-                    current_subdir = getattr(ctrl, 'subdirectory', '')
-                    setattr(ctrl, 'subdirectory', current_subdir)
-                    ctrl.next()
-                except Exception:
-                    pass
-            threading.Thread(target=_do_rescan, daemon=True).start()
-        except Exception:
-            pass
+            self.connection.settimeout(45)
+            result = self.server._mobile_upload.stage(
+                self.headers.get('X-PhotoFrame-Share', ''),
+                self.rfile,
+                int(self.headers.get('Content-Length', 0)),
+                urlparse.unquote(self.headers.get('X-PhotoFrame-Filename', 'photo')),
+            )
+            self._send_json(200, {'ok': True, **result})
+        except UploadError as error:
+            _log_user_action('Mobile photo preparation rejected: %s', error, failed=True)
+            self._send_json(error.status, {'ok': False, 'message': str(error)})
+        except (OSError, ValueError) as error:
+            _log_user_action('Mobile photo preparation failed (%s)', type(error).__name__, failed=True)
+            self._send_json(400, {'ok': False, 'message': 'Could not receive the photo'})
+
+    def _api_mobile_upload(self, method, parts, data):
+        uploader = self.server._mobile_upload
+        try:
+            if method == 'GET' and not parts:
+                share = data.get('share')
+                if share is None:
+                    self._send_json(200, {'ok': True, 'shares': self.server._share_manager.mobile_upload_targets()})
+                else:
+                    folders, writable = uploader.browse(share, data.get('path', ''))
+                    self._send_json(200, {'ok': True, 'folders': folders, 'writable': writable})
+                return
+            if method != 'POST' or len(parts) != 1:
+                self._send_json(405, {'ok': False, 'message': 'Method not allowed'})
+                return
+            if self.headers.get('X-PhotoFrame-Upload') != '1':
+                raise UploadError('Use the mobile upload page', 403)
+            if not isinstance(data, dict):
+                raise UploadError('Invalid upload request')
+            share, path = data.get('share', ''), data.get('path', '')
+            action = parts[0]
+            if action in ('create-folder', 'rename-folder'):
+                if action == 'create-folder':
+                    result = uploader.create_folder(share, path, data.get('name'))
+                else:
+                    result = uploader.rename_folder(share, path, data.get('name'), data.get('folder_token'))
+                _log_user_action('Mobile upload %s: share=%r, path=%r', action, share, result['path'])
+                self._send_json(200, {'ok': True, **result})
+            elif action == 'commit':
+                items = data.get('items')
+                if (
+                    not isinstance(items, list) or not 1 <= len(items) <= 100
+                    or any(not isinstance(item, dict) or not isinstance(item.get('token'), str) for item in items)
+                ):
+                    raise UploadError('Select between 1 and 100 photos')
+                results, written = uploader.commit(share, path, items)
+                rejected = sum(not entry['ok'] for entry in results)
+                _log_user_action('Mobile upload: share=%r, folder=%r, saved=%d, rejected=%d',
+                                 share, path or '.', written, rejected, failed=bool(rejected))
+                if written:
+                    self._trigger_rescan()
+                self._send_json(200, {'ok': True, 'files': results})
+            elif action == 'discard':
+                tokens = data.get('tokens')
+                if not isinstance(tokens, list) or len(tokens) > 100 or any(not isinstance(token, str) for token in tokens):
+                    raise UploadError('Invalid photo selection')
+                uploader.discard(tokens)
+                self._send_json(200, {'ok': True})
+            else:
+                raise UploadError('Unknown upload action', 404)
+        except UploadError as error:
+            _log_user_action('Mobile upload rejected: %s', error, failed=True)
+            self._send_json(error.status, {'ok': False, 'message': str(error)})
+        except OSError as error:
+            _log_user_action('Mobile upload share operation failed (%s)', type(error).__name__, failed=True)
+            self._send_json(500, {'ok': False, 'message': 'Could not access the share'})
+
+    def _trigger_rescan(self):
+        ctrl = self.server._controller
+        logger = logging.getLogger('interface_http.Rescan')
+        # Keep scan status visible at the default WARNING setting.
+        logger.setLevel(logging.INFO)
+
+        def _do_rescan():
+            started = time.monotonic()
+            if logging.getLogger().level <= logging.WARNING:
+                logger.info('Photo rescan started')
+            try:
+                ctrl.set_follow_links(True)
+                stats = ctrl.update_image_cache(force=True)
+                if stats is None:
+                    return
+                if logging.getLogger().level <= logging.WARNING:
+                    logger.info(
+                        'Photo rescan DB commit: candidates=%(candidates)d, files processed=%(files_processed)d, '
+                        'files pending=%(pending)d, folders refreshed=%(folders_updated)d, '
+                        'folders removed=%(folders_removed)d, files removed separately=%(files_removed)d, '
+                        'missing-file cleanup=%(purge_status)s', stats
+                    )
+                ctrl.subdirectory = ctrl.subdirectory
+                ctrl.next()
+            except Exception:
+                if logging.getLogger().level < logging.CRITICAL:
+                    logger.exception('Photo rescan failed after %.1f seconds', time.monotonic() - started)
+            else:
+                if logging.getLogger().level <= logging.WARNING:
+                    logger.info('Photo rescan completed in %.1f seconds', time.monotonic() - started)
+
+        threading.Thread(target=_do_rescan, daemon=True).start()
 
     def end_headers(self):
         try:
@@ -1466,7 +1694,9 @@ class RequestHandler(BaseHTTPRequestHandler):
             self.server._logger.error('httpserver error: {}'.format(e))
 
 
-class InterfaceHttp(HTTPServer):
+class InterfaceHttp(ThreadingMixIn, HTTPServer):
+    daemon_threads = True
+
     def __init__(
             self,
             controller,
@@ -1483,6 +1713,25 @@ class InterfaceHttp(HTTPServer):
         # NB name mangling throws a spanner in the works here!!!!!
         # *no* __dunders
         self._logger = logging.getLogger("simple_server.InterfaceHttp")
+        self._request_slots = threading.BoundedSemaphore(8)
+        self._controls_lock = threading.Lock()
+        self._upload_lock = threading.Lock()
+        self._config_lock = threading.Lock()
+        self._mutation_locks = {
+            'playlist': self._controls_lock,
+            'playback-folder': self._controls_lock,
+            'shares': self._upload_lock,
+            'mobile-upload': self._upload_lock,
+            'config': self._config_lock,
+            'log': self._config_lock,
+            'schedule': threading.Lock(),
+            'network': threading.Lock(),
+        }
+        self._preview_lock = threading.Lock()
+        self._preview_cache = None
+        # Show explicit playback actions at the default WARNING setting.
+        self._playback_logger = logging.getLogger('interface_http.Playback')
+        self._playback_logger.setLevel(logging.INFO)
         self._logger.info("creating an instance of InterfaceHttp")
         self._controller = controller
         self._pic_dir = os.path.expanduser(pic_dir)
@@ -1496,6 +1745,7 @@ class InterfaceHttp(HTTPServer):
             shares_file = os.path.join(os.path.expanduser('~/PhotoFrame/PhotoFrame_data/config'), 'shares.json')
         self._share_manager = ShareManager(shares_file, pic_dir=self._pic_dir,
                                             config_file=self._config_file or '')
+        self._mobile_upload = MobileUpload(self._share_manager, os.path.join(os.path.dirname(shares_file), '.mobile-uploads'))
         if self._config_file:
             schedule_file = os.path.join(os.path.dirname(self._config_file), 'schedule.json')
         else:
@@ -1506,6 +1756,10 @@ class InterfaceHttp(HTTPServer):
         self._log_file = os.path.join(
             os.path.dirname(os.path.dirname(os.path.abspath(self._html_path))),
             'PhotoFrame_logs', 'PhotoFrame.log')
+        for handler in logging.getLogger().handlers:
+            if isinstance(handler, logging.FileHandler):
+                self._log_file = handler.baseFilename
+                break
         self._auth = None
         if auth:
             self._auth = base64.b64encode(f"{username}:{password}".encode()).decode()
@@ -1516,6 +1770,42 @@ class InterfaceHttp(HTTPServer):
         t = threading.Thread(target=self.serve_forever)
         t.start()
 
+    def get_request(self):
+        connection, address = super().get_request()
+        connection.settimeout(10)
+        return connection, address
+
+    def process_request(self, request, client_address):
+        if not self._request_slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except Exception:
+            self._request_slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._request_slots.release()
+
+    def photo_preview_bytes(self, key, image, frame=None):
+        with self._preview_lock:
+            if self._preview_cache is not None and self._preview_cache[0] == key:
+                return self._preview_cache[1]
+            if frame is not None:
+                with Image.open(frame) as source:
+                    preview = ImageOps.contain(source, (960, 960), method=Image.Resampling.BILINEAR)
+            else:
+                preview = ImageOps.contain(image, (960, 960), method=Image.Resampling.BILINEAR)
+            with io.BytesIO() as data:
+                preview.convert('RGB').save(data, format='JPEG', quality=82)
+                result = data.getvalue()
+            self._preview_cache = (key, result)
+            return result
+
     def stop(self):
-        t = threading.Thread(target=self.shutdown, daemon=True)
-        t.start()
+        self.shutdown()
+        self.server_close()

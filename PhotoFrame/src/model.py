@@ -3,7 +3,9 @@ import os
 import time
 import logging
 import locale
+import uuid
 from PhotoFrame import geo_reverse, image_cache
+from PhotoFrame.log_policy import BoundedFileHandler
 
 DEFAULT_CONFIGFILE = "~/PhotoFrame/PhotoFrame_data/config/configuration.yaml"
 DEFAULT_CONFIG = {
@@ -145,26 +147,26 @@ class Model:
                 for section in ['viewer', 'model', 'http']:
                     self.__config[section] = {**DEFAULT_CONFIG[section], **conf[section]}
 
-                self.__logger.debug('config data = %s', self.__config)
             except yaml.YAMLError as exc:
-                self.__logger.error("Can't parse yaml config file: %s: %s", configfile, exc)
+                self.__logger.error("Can't parse yaml config file %s (%s)", configfile, type(exc).__name__)
         root_logger = logging.getLogger()
         level = getattr(logging, self.get_model_config()['log_level'].upper(), logging.WARNING)
         root_logger.setLevel(level)
         log_file = self.get_model_config()['log_file']
         if log_file != '':
-            filehandler = logging.FileHandler(log_file)  # NB default appending so needs monitoring
-            formatter = logging.Formatter('%(asctime)s - %(name)s - %(levelname)s - %(message)s')
-            filehandler.setFormatter(formatter)
+            filehandler = BoundedFileHandler(log_file)
             for hdlr in root_logger.handlers[:]:  # remove the existing file handlers
                 if isinstance(hdlr, logging.FileHandler):
                     root_logger.removeHandler(hdlr)
+                    hdlr.close()
             root_logger.addHandler(filehandler)      # set the new handler
 
         self.__file_list = []  # this is now a list of tuples i.e (file_id1,) or (file_id1, file_id2)
+        self.__invalidate_playlist()
         self.__number_of_files = 0  # this is shortcut for len(__file_list)
         self.__reload_files = True
         self.__file_index = 0  # pointer to next position in __file_list
+        self.__library_start_id = None
         self.__current_pics = (None, None)  # this hold a tuple of (pic, None) or two pic objects if portrait pairs
         self.__num_run_through = 0
         self.__just_reloaded = False  # Flag to indicate file list was just reloaded
@@ -334,9 +336,9 @@ class Model:
     def purge_files(self):
         self.__image_cache.purge_files()
 
-    def update_image_cache(self):
+    def update_image_cache(self, *, force=False):
         """Immediately run one image cache scan cycle (blocks until done)."""
-        self.__image_cache.update_cache()
+        return self.__image_cache.update_cache(force=force)
 
     def set_follow_links(self, value):
         self.__image_cache.set_follow_links(value)
@@ -391,6 +393,14 @@ class Model:
                         break
                     time.sleep(0.5)
 
+            if self.__library_start_id is not None:
+                self.__file_index = next(
+                    (index for index, file_set in enumerate(self.__file_list)
+                     if self.__library_start_id in file_set),
+                    self.__file_index,
+                )
+                self.__library_start_id = None
+
             # If we don't have any files to show, prepare the "no images" image
             # Also, set the reload_files flag so we'll check for new files on the next pass...
             if self.__number_of_files == 0 or missing_images >= self.__number_of_files:
@@ -416,14 +426,7 @@ class Model:
                 pic_row = self.__image_cache.get_file_info(file_ids[1])
                 pic2 = Pic(**pic_row) if pic_row is not None else None
 
-            # Verify the images in the selected image set actually exist on disk
-            # Blank out missing references and swap positions if necessary to try and get
-            # a valid image in the first slot.
-            if pic1 and not os.path.isfile(pic1.fname):
-                pic1 = None
-            if pic2 and not os.path.isfile(pic2.fname):
-                pic2 = None
-            if (not pic1 and pic2):
+            if not pic1 and pic2:
                 pic1, pic2 = pic2, pic1
 
             # Increment the image index for next time
@@ -440,11 +443,111 @@ class Model:
         self.__current_pics = (pic1, pic2)
         return self.__current_pics
 
+    def peek_next_file_paths(self):
+        """Return the next slide's paths without advancing or recording a display."""
+        file_list = self.__file_list
+        if self.__reload_files or not file_list:
+            return ()
+        index = self.__file_index
+        if index >= len(file_list):
+            if self.shuffle and self.__num_run_through + 1 >= self.get_model_config()['reshuffle_num']:
+                return ()
+            index = 0
+        file_ids = file_list[index]
+        paths = self.__image_cache.get_file_paths(file_ids)
+        return tuple(paths.get(file_id) for file_id in file_ids)
+
     def get_number_of_files(self):
         return sum(
                     sum(1 for pic in pics if pic is not None)
                     for pics in self.__file_list
                 )
+
+    def __invalidate_playlist(self):
+        self.__playlist_revision = uuid.uuid4().hex
+        self.__playlist_items = None
+        self.__playlist_positions = {}
+
+    def get_playlist(self, revision=None):
+        if self.__reload_files:
+            self.__get_files()
+        if self.__playlist_items is None:
+            self.__build_playlist()
+        positions = self.__playlist_positions
+        current_index = min(
+            (positions[pic.file_id] for pic in self.__current_pics
+             if pic is not None and pic.file_id in positions),
+            default=None,
+        )
+        result = {'revision': self.__playlist_revision, 'current_index': current_index}
+        if revision != self.__playlist_revision:
+            result['items'] = self.__playlist_items
+        return result
+
+    def __build_playlist(self):
+        file_list = self.__file_list
+        file_ids = [file_id for file_set in file_list for file_id in file_set]
+        paths = self.__image_cache.get_file_paths(file_ids)
+        items = []
+        positions = {}
+        for index, file_set in enumerate(file_list):
+            for file_id in file_set:
+                positions.setdefault(file_id, index)
+            item_paths = [paths[file_id] for file_id in file_set if file_id in paths]
+            if not item_paths:
+                name = 'Unavailable file'
+                relative_path = ''
+            else:
+                name = ' + '.join(os.path.basename(path) for path in item_paths)
+                relative_path = ' + '.join(
+                    os.path.relpath(path, self.__pic_dir) for path in item_paths
+                )
+            items.append({
+                'index': index,
+                'name': name,
+                'path': relative_path,
+            })
+        self.__playlist_items = items
+        self.__playlist_positions = positions
+
+    def select_file(self, index, revision=None):
+        if self.__reload_files:
+            self.__get_files()
+        if revision is not None and revision != self.__playlist_revision:
+            raise ValueError('The playlist changed. Refresh it before choosing a photo.')
+        if index < 0 or index >= len(self.__file_list):
+            raise IndexError('Playlist item is out of range')
+        self.__file_index = index
+        self.__num_run_through = 0
+        self.__library_start_id = None
+
+    def go_to_library_folder(self, folder):
+        if (
+            self.subdirectory or self.__where_clauses or self.__reload_files
+            or self.__image_cache.has_cache_changed()
+        ):
+            file_list = self.__query_files(self.__pic_dir, ())
+        else:
+            file_list = self.__file_list
+        # Match the folder and its descendants in the order of the full library.
+        prefix = os.path.join(self.__pic_dir, folder).rstrip(os.sep) + os.sep
+        paths = self.__image_cache.get_file_paths(
+            file_id for file_set in file_list for file_id in file_set
+        )
+        start_id = next(
+            (file_id for file_set in file_list for file_id in file_set
+             if paths.get(file_id, '').startswith(prefix) and os.path.isfile(paths[file_id])),
+            None,
+        )
+        if start_id is None:
+            raise ValueError('This folder has no playable files in the library')
+        self.__subdirectory = ''
+        self.__where_clauses.clear()
+        self.__config['model']['location_filter'] = ''
+        self.__config['model']['tags_filter'] = ''
+        self.__set_file_list(file_list)
+        self.__library_start_id = start_id
+        return os.path.relpath(paths[start_id], self.__pic_dir)
 
     def get_current_pics(self):
         return self.__current_pics
@@ -466,20 +569,16 @@ class Model:
             if file_rec[0] == pic.file_id:  # database id TODO check that db tidies itself up
                 self.__file_list.pop(i)
                 self.__number_of_files -= 1
+                self.__invalidate_playlist()
                 break
 
     def __get_files(self):
-        if self.subdirectory != "":
-            picture_dir = os.path.join(self.__pic_dir, self.subdirectory)  # TODO catch, if subdirecotry does not exist
-        else:
-            picture_dir = self.__pic_dir
-        where_list = ["fname LIKE '{}/%'".format(picture_dir)]  # TODO / on end to stop 'test' also selecting test1 test2 etc  # noqa: E501
-        where_list.extend(self.__where_clauses.values())
+        picture_dir = os.path.join(self.__pic_dir, self.subdirectory) if self.subdirectory else self.__pic_dir
+        self.__set_file_list(self.__query_files(picture_dir, self.__where_clauses.values()))
 
-        if len(where_list) > 0:
-            where_clause = " AND ".join(where_list)  # TODO now always true - remove unreachable code
-        else:
-            where_clause = "1"
+    def __query_files(self, picture_dir, filters):
+        path = picture_dir.rstrip(os.sep).replace("'", "''")
+        where_clause = " AND ".join([f"fname LIKE '{path}/%'", *filters])
 
         sort_list = []
         recent_n = self.get_model_config()["recent_n"]
@@ -502,8 +601,12 @@ class Model:
             sort_list.append("fname ASC")  # always finally sort on this in case nothing else to sort on or sort_cols is "" # noqa: E501
         sort_clause = ",".join(sort_list)
 
-        self.__file_list = self.__image_cache.query_cache(where_clause, sort_clause)
-        self.__number_of_files = len(self.__file_list)
+        return self.__image_cache.query_cache(where_clause, sort_clause)
+
+    def __set_file_list(self, file_list):
+        self.__file_list = file_list
+        self.__invalidate_playlist()
+        self.__number_of_files = len(file_list)
         self.__file_index = 0
         self.__num_run_through = 0
         self.__reload_files = False

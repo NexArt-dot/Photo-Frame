@@ -79,7 +79,7 @@ PI_ARCH_BITS="unknown"
 # =============================================================================
 
 log() {
-    echo "[$(date '+%Y-%m-%d %H:%M:%S')] $1" | tee -a "$LOG_FILE"
+    echo "[$(date '+%Y-%m-%d %H:%M:%S')] $1"
 }
 
 die() {
@@ -189,14 +189,14 @@ wait_for_apt() {
 
 apt_install() {
     wait_for_apt
-    DEBIAN_FRONTEND=noninteractive apt-get install -y "$@" 2>&1 | tee -a "$LOG_FILE"
+    DEBIAN_FRONTEND=noninteractive apt-get install -y "$@"
 }
 
 fix_dpkg() {
     log "Checking/fixing dpkg state..."
     wait_for_apt
-    dpkg --configure -a 2>&1 | tee -a "$LOG_FILE" || true
-    apt-get -f install -y 2>&1 | tee -a "$LOG_FILE" || true
+    dpkg --configure -a || true
+    apt-get -f install -y || true
 }
 
 check_internet() {
@@ -239,7 +239,7 @@ verify_packages() {
         else
             log "  MISSING: $pkg - retrying installation..."
             wait_for_apt
-            DEBIAN_FRONTEND=noninteractive apt-get install -y "$pkg" 2>&1 | tee -a "$LOG_FILE"
+            DEBIAN_FRONTEND=noninteractive apt-get install -y "$pkg"
             if dpkg -l "$pkg" 2>/dev/null | grep -q "^ii"; then
                 log "  OK: $pkg (installed on retry)"
             else
@@ -412,6 +412,34 @@ ensure_swapfile() {
 mkdir -p "$PHOTOFRAME_HOME"
 chown "$PHOTOFRAME_USER:$PHOTOFRAME_GROUP" "$PHOTOFRAME_HOME"
 
+# The installer can run before the application source has been cloned.
+POLICY_CACHE="$PHOTOFRAME_HOME/.PhotoFrame_log_policy.py"
+SCRIPT_DIR="$(cd -- "$(dirname -- "$0")" && pwd)" || exit 1
+if [ -r "$SCRIPT_DIR/src/log_policy.py" ]; then
+    cp "$SCRIPT_DIR/src/log_policy.py" "$POLICY_CACHE" || exit 1
+elif [ -r "$INSTALL_DIR/src/log_policy.py" ]; then
+    cp "$INSTALL_DIR/src/log_policy.py" "$POLICY_CACHE" || exit 1
+elif [ ! -r "$POLICY_CACHE" ]; then
+    policy_url="${PHOTOFRAME_LOG_POLICY_URL:-https://raw.githubusercontent.com/NexArt-dot/Photo-Frame/${GITHUB_BRANCH:-$DEFAULT_GITHUB_BRANCH}/PhotoFrame/src/log_policy.py}"
+    policy_tmp="$(mktemp)" || exit 1
+    if command -v curl >/dev/null 2>&1; then
+        curl -fsSL "$policy_url" -o "$policy_tmp"
+    else
+        wget -qO "$policy_tmp" "$policy_url"
+    fi
+    if [ "$?" -ne 0 ] || [ ! -s "$policy_tmp" ]; then
+        rm -f "$policy_tmp"
+        die "Could not download the PhotoFrame log policy."
+    fi
+    mv "$policy_tmp" "$POLICY_CACHE" || exit 1
+fi
+if [ ! -x /usr/bin/python3 ]; then
+    DEBIAN_FRONTEND=noninteractive apt-get install -y python3-minimal || die "Could not install Python for logging."
+fi
+touch "$LOG_FILE" || die "Could not open the installation log."
+chown "$PHOTOFRAME_USER:$PHOTOFRAME_GROUP" "$LOG_FILE" 2>/dev/null || true
+exec > >(/usr/bin/python3 "$POLICY_CACHE" "$LOG_FILE" --tee) 2>&1
+
 # Copy script to stable location if invoked from elsewhere
 REAL_PATH="$(realpath "$0" 2>/dev/null || echo "$0")"
 if [ "$REAL_PATH" != "$SCRIPT_PATH" ]; then
@@ -419,10 +447,6 @@ if [ "$REAL_PATH" != "$SCRIPT_PATH" ]; then
     chmod +x "$SCRIPT_PATH"
     log "Script copied to $SCRIPT_PATH (required for reboot persistence)."
 fi
-
-# Ensure log file is writable by target user
-touch "$LOG_FILE"
-chown "$PHOTOFRAME_USER:$PHOTOFRAME_GROUP" "$LOG_FILE" 2>/dev/null || true
 
 CURRENT_STATE=$(get_state)
 log "============================================================"
@@ -439,9 +463,9 @@ if [ "$CURRENT_STATE" -eq 0 ]; then
     fix_dpkg
     wait_for_apt
     log "Running apt-get update..."
-    apt-get update 2>&1 | tee -a "$LOG_FILE"
+    apt-get update
     log "Running apt-get upgrade..."
-    DEBIAN_FRONTEND=noninteractive apt-get upgrade -y 2>&1 | tee -a "$LOG_FILE"
+    DEBIAN_FRONTEND=noninteractive apt-get upgrade -y
     log "OS update complete."
     reboot_to_state 1 "OS updated - rebooting before package installation"
 fi
@@ -590,7 +614,7 @@ if [ "$CURRENT_STATE" -eq 2 ]; then
         rm -rf "$clone_dir"
         mkdir -p "$clone_dir"
 
-        if ! timeout 600 git clone --depth 1 --branch "$local_branch" "$local_repo" "$clone_dir" 2>&1 | tee -a "$LOG_FILE"; then
+        if ! timeout 600 git clone --depth 1 --branch "$local_branch" "$local_repo" "$clone_dir"; then
             die "Failed to clone source from GitHub.
 Repo: $local_repo
 Branch: $local_branch
@@ -678,7 +702,7 @@ Run from repository checkout or set GITHUB_REPO/GITHUB_BRANCH and re-run install
 
     # Create Python virtual environment
     log "Creating Python virtual environment at $VENV_DIR ..."
-    su - "$PHOTOFRAME_USER" -c "python3 -m venv '$VENV_DIR'" 2>&1 | tee -a "$LOG_FILE" \
+    su - "$PHOTOFRAME_USER" -c "python3 -m venv '$VENV_DIR'" \
         || die "Failed to create virtual environment."
 
     # Verify venv was created correctly
@@ -686,12 +710,12 @@ Run from repository checkout or set GITHUB_REPO/GITHUB_BRANCH and re-run install
 
     # Upgrade pip
     log "Upgrading pip..."
-    su - "$PHOTOFRAME_USER" -c "'$VENV_DIR/bin/pip' install --upgrade pip" 2>&1 | tee -a "$LOG_FILE"
+    su - "$PHOTOFRAME_USER" -c "'$VENV_DIR/bin/pip' install --upgrade pip"
 
     # Install PhotoFrame as editable package - PyPI dependencies go into venv,
     # PhotoFrame code stays in $INSTALL_DIR (no copy into site-packages)
     log "Installing PhotoFrame (editable) from $INSTALL_DIR ..."
-    su - "$PHOTOFRAME_USER" -c "'$VENV_DIR/bin/pip' install -e '$INSTALL_DIR'" 2>&1 | tee -a "$LOG_FILE" \
+    su - "$PHOTOFRAME_USER" -c "'$VENV_DIR/bin/pip' install -e '$INSTALL_DIR'" \
         || die "pip install -e failed.
 Check $LOG_FILE for details. Common causes:
   - Missing system libraries (re-run from state 1 by deleting $STATE_FILE and setting it to 1)
@@ -735,96 +759,8 @@ fi
 if [ "$CURRENT_STATE" -eq 3 ]; then
     log ">>> STATE 3: Configuring autostart <<<"
 
-    # ---- Create PhotoFrame start script (with auto-remount of network shares) ----
-    log "Creating start script..."
-    mkdir -p "$INSTALL_DIR"
-    cat > "$INSTALL_DIR/start_PhotoFrame_service.sh" <<STARTSCRIPT
-#!/bin/bash
-# PhotoFrame start script - called by labwc autostart
-# Waits for Wayland socket, re-mounts configured network shares, then starts PhotoFrame.
-
-LOG_DIR="$INSTALL_DIR/PhotoFrame_logs"
-mkdir -p "\$LOG_DIR"
-LOG_FILE="\$LOG_DIR/PhotoFrame_\$(date +%Y%m%d_%H%M%S).log"
-
-export HOME="$PHOTOFRAME_HOME"
-# Do NOT override XDG_RUNTIME_DIR - labwc sets it correctly
-export WAYLAND_DISPLAY="\${WAYLAND_DISPLAY:-wayland-0}"
-
-# Wait for Wayland socket to be ready (up to 30 s)
-SOCKET_PATH="\${XDG_RUNTIME_DIR}/\${WAYLAND_DISPLAY}"
-for i in \$(seq 1 30); do
-    [ -S "\$SOCKET_PATH" ] && break
-    sleep 1
-done
-
-# Re-mount configured network shares (skips already-mounted ones)
-SHARES_FILE="$INSTALL_DIR/PhotoFrame_data/config/shares.json"
-if [ -f "\$SHARES_FILE" ]; then
-    "$VENV_DIR/bin/python3" - "\$SHARES_FILE" >> "\$LOG_FILE" 2>&1 <<'PYEOF'
-import json, subprocess, os, tempfile, sys
-shares_file = sys.argv[1]
-try:
-    shares = json.load(open(shares_file))
-except Exception as e:
-    print(f"shares load error: {e}", file=sys.stderr); sys.exit(0)
-for s in shares:
-    mp = s.get('mountpoint', '')
-    if not mp or os.path.ismount(mp):
-        continue
-    os.makedirs(mp, exist_ok=True)
-    stype = s.get('type', 'smb')
-    if stype == 'smb':
-        device = '//{}/{}'.format(s['host'], s['share'])
-        opts = ['uid={},gid={}'.format(os.getuid(), os.getgid())]
-        cred_file = None
-        try:
-            if s.get('username') or s.get('password'):
-                fd, cred_file = tempfile.mkstemp(suffix='.cred')
-                with os.fdopen(fd, 'w') as cf:
-                    if s.get('username'): cf.write('username={}\n'.format(s['username']))
-                    if s.get('password'): cf.write('password={}\n'.format(s['password']))
-                os.chmod(cred_file, 0o600)
-                opts.append('credentials={}'.format(cred_file))
-            if s.get('options'):
-                opts.append(s['options'])
-            r = subprocess.run(['sudo', 'mount', '-t', 'cifs', device, mp, '-o', ','.join(opts)],
-                               capture_output=True, text=True, timeout=30)
-            print('Mounted' if r.returncode == 0 else f'Mount failed: {(r.stderr or r.stdout).strip()}')
-        finally:
-            if cred_file and os.path.exists(cred_file): os.unlink(cred_file)
-    elif stype == 'nfs':
-        device = '{}:{}'.format(s['host'], s['share'])
-        opts = s.get('options', '') or ''
-        if 'nfsvers' not in opts and 'vers=' not in opts:
-            opts = ('nfsvers=3,' + opts).rstrip(',') if opts else 'nfsvers=3'
-        cmd = ['sudo', 'mount', '-t', 'nfs', '-o', opts, device, mp]
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
-        print('Mounted' if r.returncode == 0 else f'Mount failed: {(r.stderr or r.stdout).strip()}')
-PYEOF
-fi
-
-# Start PulseAudio if available
-if command -v pulseaudio >/dev/null 2>&1; then
-    pulseaudio --check 2>/dev/null || pulseaudio --start --exit-idle-time=-1 2>/dev/null || true
-fi
-
-# Refresh no_pictures.jpg with current system info (IP, hostname, model, RAM)
-GENNOPIC="$INSTALL_DIR/src/gen_nopic.py"
-if [ -f "\$GENNOPIC" ]; then
-    "$VENV_DIR/bin/python3" "\$GENNOPIC" >> "\$LOG_FILE" 2>&1 || true
-fi
-
-# Activate venv and start PhotoFrame
-source "$VENV_DIR/bin/activate"
-CONFIG="$INSTALL_DIR/PhotoFrame_data/config/configuration.yaml"
-if [ -f "\$CONFIG" ]; then
-    exec PhotoFrame "\$CONFIG" >> "\$LOG_FILE" 2>&1
-else
-    exec PhotoFrame >> "\$LOG_FILE" 2>&1
-fi
-STARTSCRIPT
-
+    # Use the service launcher shipped with the application.
+    [ -f "$INSTALL_DIR/start_PhotoFrame_service.sh" ] || die "PhotoFrame service launcher is missing."
     chmod +x "$INSTALL_DIR/start_PhotoFrame_service.sh"
     chown "$PHOTOFRAME_USER:$PHOTOFRAME_GROUP" "$INSTALL_DIR/start_PhotoFrame_service.sh"
     log "Start script created: $INSTALL_DIR/start_PhotoFrame_service.sh"
@@ -873,7 +809,7 @@ Verify repository content and rerun installer (or set GITHUB_REPO/GITHUB_BRANCH)
 
     # Pre-generate no_pictures.jpg immediately (IP may not be final, but better than blank)
     log "Pre-generating no_pictures.jpg with system info..."
-    su - "$PHOTOFRAME_USER" -c "'$VENV_DIR/bin/python3' '$INSTALL_DIR/src/gen_nopic.py'" 2>&1 | tee -a "$LOG_FILE" || \
+    su - "$PHOTOFRAME_USER" -c "'$VENV_DIR/bin/python3' '$INSTALL_DIR/src/gen_nopic.py'" || \
         log "gen_nopic.py pre-generation failed (non-critical; will retry on first start)."
 
     # ---- Configure labwc autostart ----

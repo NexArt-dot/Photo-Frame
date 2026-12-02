@@ -1,4 +1,6 @@
 import sqlite3
+from collections import deque
+import stat
 import os
 import time
 import logging
@@ -27,7 +29,7 @@ class ImageCache:
         # TODO these class methods will crash if Model attempts to instantiate this using a
         # different version from the latest one - should this argument be taken out?
         self.__modified_folders = []
-        self.__modified_files = []
+        self.__modified_files = deque()
         self.__cached_file_stats = []  # collection shared between threads
         self.__logger = logging.getLogger("image_cache.ImageCache")
         self.__logger.debug('Creating an instance of ImageCache')
@@ -39,40 +41,46 @@ class ImageCache:
         self.__portrait_pairs = portrait_pairs  # TODO have a function to turn this on and off?
         self.__db = self.__create_open_db(self.__db_file)
         self.__db_write_lock = threading.Lock()  # lock to serialize db writes between threads
+        self.__scan_lock = threading.Lock()
         # NB this is where the required schema is set
         self.__update_schema(4)
 
-        self.__keep_looping = True
+        self.__stopping = threading.Event()
         self.__pause_looping = False
-        self.__shutdown_completed = False
         self.__purge_files = False
+        self.__last_missing_log = 0.0
         
         # Track when cache was last updated to help model detect changes
         self.__last_update_time = time.time()
         self.__cache_changed = False
 
-        t = threading.Thread(target=self.__loop)
-        t.start()
+        self.__worker = threading.Thread(target=self.__loop)
+        self.__worker.start()
 
     def __loop(self):
-        while self.__keep_looping:
-            if not self.__pause_looping:
-                self.update_cache()
-                time.sleep(self.__update_interval)
-            time.sleep(0.01)
-        self.__db_write_lock.acquire()
-        self.__db.commit()  # close after update_cache finished for last time
-        self.__db_write_lock.release()
-        self.__db.close()
-        self.__shutdown_completed = True
+        try:
+            while not self.__stopping.is_set():
+                if self.__pause_looping:
+                    self.__stopping.wait(0.1)
+                    continue
+                try:
+                    self.update_cache()
+                except (OSError, sqlite3.Error):
+                    self.__logger.exception('Automatic image cache update failed')
+                self.__stopping.wait(self.__update_interval)
+        finally:
+            with self.__scan_lock, self.__db_write_lock:
+                try:
+                    self.__db.commit()
+                finally:
+                    self.__db.close()
 
     def pause_looping(self, value):
         self.__pause_looping = value
 
     def stop(self):
-        self.__keep_looping = False
-        while not self.__shutdown_completed:
-            time.sleep(0.05)  # make function blocking to ensure staged shutdown
+        self.__stopping.set()
+        self.__worker.join()
 
     def purge_files(self):
         self.__purge_files = True
@@ -93,10 +101,14 @@ class ImageCache:
         """Get timestamp of last cache update"""
         return self.__last_update_time
 
-    def update_cache(self):
-        """Update the cache database with new and/or modified files
-        """
+    def update_cache(self, *, force=False):
+        """Update the cache database and return the results of this scan cycle."""
+        with self.__scan_lock:
+            if self.__stopping.is_set():
+                return
+            return self.__update_cache(force)
 
+    def __update_cache(self, force):
         self.__logger.debug('Updating cache')
         
         # Track if any changes were made during this update cycle
@@ -109,39 +121,50 @@ class ImageCache:
         if not self.__modified_files:
             self.__logger.debug('No unprocessed files in memory, checking disk')
             self.__modified_folders = self.__get_modified_folders()
-            self.__modified_files = self.__get_modified_files(self.__modified_folders)
+            self.__modified_files = deque(self.__get_modified_files(self.__modified_folders))
             self.__logger.debug('Found %d new files on disk', len(self.__modified_files))
 
         # While we have files to process and looping isn't paused
+        candidates = len(self.__modified_files)
+        folders_to_update = len(self.__modified_folders)
         files_processed = 0
-        while self.__modified_files and not self.__pause_looping:
-            file = self.__modified_files.pop(0)
+        while self.__modified_files and (force or not self.__pause_looping):
+            file = self.__modified_files[0]
             self.__logger.debug('Inserting: %s', file)
             self.__insert_file(file)
+            self.__modified_files.popleft()
             files_processed += 1
             changes_made = True
 
         # If we've process all files in the current collection, update the cached folder info
+        folders_updated = 0
         if not self.__modified_files:
             self.__update_folder_info(self.__modified_folders)
             self.__modified_folders.clear()
+            folders_updated = folders_to_update
 
         # If looping is still not paused, remove any files or folders from the db that are no longer on disk
-        if not self.__pause_looping:
+        purge_status = 'paused'
+        folders_removed = files_removed = 0
+        if force or not self.__pause_looping:
+            purge_status = 'checked'
             # Check if purge will make changes by counting files to be deleted
-            purge_changes = self.__count_missing_files_and_folders()
+            missing_folders, missing_files, purge_changes = self.__find_missing_files_and_folders()
             if purge_changes > 0:
                 total_files = self.__db.execute('SELECT COUNT(*) FROM file').fetchone()[0]
                 # Safety check: skip purge if more than 30% of files would be removed
                 # (protects against mass deletion when NFS/network share is temporarily unavailable)
                 if total_files > 0 and purge_changes > total_files * 0.3:
+                    purge_status = 'safety limit ({}/{} missing)'.format(purge_changes, total_files)
                     self.__logger.warning(
                         'Purge skipped: would remove %d of %d files (%.0f%%) — network share may be temporarily unavailable',
                         purge_changes, total_files, purge_changes / total_files * 100
                     )
                 else:
                     changes_made = True
-                    self.__purge_missing_files_and_folders()
+                    folders_removed, files_removed = self.__purge_missing_files_and_folders(
+                        missing_folders, missing_files
+                    )
 
         # Update cache change tracking if any modifications were made
         if changes_made:
@@ -150,9 +173,17 @@ class ImageCache:
             self.__logger.debug('Cache updated: %d files added, changes detected', files_processed)
 
         # Commit the current set of changes
-        self.__db_write_lock.acquire()
-        self.__db.commit()
-        self.__db_write_lock.release()
+        with self.__db_write_lock:
+            self.__db.commit()
+        return {
+            'candidates': candidates,
+            'files_processed': files_processed,
+            'pending': len(self.__modified_files),
+            'folders_updated': folders_updated,
+            'folders_removed': folders_removed,
+            'files_removed': files_removed,
+            'purge_status': purge_status,
+        }
 
     def query_cache(self, where_clause, sort_clause='fname ASC'):
         cursor = self.__db.cursor()
@@ -195,27 +226,46 @@ class ImageCache:
         except Exception:
             return []
 
+    def get_file_paths(self, file_ids):
+        paths = {}
+        unique_ids = list(set(file_ids))
+        for start in range(0, len(unique_ids), 900):
+            batch = unique_ids[start:start + 900]
+            placeholders = ','.join('?' for _ in batch)
+            sql = "SELECT file_id, fname FROM all_data WHERE file_id IN ({})".format(placeholders)
+            rows = self.__db.execute(sql, batch).fetchall()
+            paths.update((row['file_id'], row['fname']) for row in rows)
+        return paths
+
     def get_file_info(self, file_id):
         if not file_id:
             return None
-        sql = "SELECT * FROM all_data where file_id = {0}".format(file_id)
-        row = self.__db.execute(sql).fetchone()
+        sql = "SELECT * FROM all_data WHERE file_id = ?"
+        row = self.__db.execute(sql, (file_id,)).fetchone()
+        if row is None:
+            return None
         try:
-            if row is not None and row['last_modified'] != os.path.getmtime(row['fname']):
+            info = os.stat(row['fname'])
+            if not stat.S_ISREG(info.st_mode):
+                return None
+            if row['last_modified'] != info.st_mtime:
                 self.__logger.debug('Cache miss: File %s changed on disk', row['fname'])
                 self.__insert_file(row['fname'], file_id)
-                row = self.__db.execute(sql).fetchone()  # description inserted in table
+                row = self.__db.execute(sql, (file_id,)).fetchone()
         except OSError:
-            self.__logger.warning("Image '%s' does not exists or is inaccessible", row['fname'])
+            now = time.monotonic()
+            if now - self.__last_missing_log >= 30:
+                self.__logger.warning('Skipping missing or inaccessible file: %r', row['fname'])
+                self.__last_missing_log = now
+            return None
         if row is not None and row['latitude'] is not None and row['longitude'] is not None and row['location'] is None:
             if self.__get_geo_location(row['latitude'], row['longitude']):
-                row = self.__db.execute(sql).fetchone()  # description inserted in table
+                row = self.__db.execute(sql, (file_id,)).fetchone()  # description inserted in table
         sql = "UPDATE file SET displayed_count = displayed_count + 1, last_displayed = ? WHERE file_id = ?"
         starttime = round(time.time() * 1000)
-        self.__db_write_lock.acquire()
-        waittime = round(time.time() * 1000)
-        self.__db.execute(sql, (time.time(), file_id))  # Add file stats
-        self.__db_write_lock.release()
+        with self.__db_write_lock:
+            waittime = round(time.time() * 1000)
+            self.__db.execute(sql, (time.time(), file_id))  # Add file stats
         now = round(time.time() * 1000)
         self.__logger.debug(
             'Update file stats: Wait for %d ms and need %d ms for update ',
@@ -487,83 +537,67 @@ class ImageCache:
         vals.insert(0, file)
 
         # Insert this file's info into the folder, file, and meta tables
-        self.__db_write_lock.acquire()
-        self.__db.execute(folder_insert, (dir,))
-        self.__db.execute(folder_update, (dir,))
-        if file_id is None:
-            self.__db.execute(file_insert, (dir, base, extension.lstrip("."), mod_tm))
-        else:
-            self.__db.execute(file_update, (dir, base, extension.lstrip("."), mod_tm, file_id))
-        try:
-            self.__db.execute(meta_insert, vals)
-        except:
-            self.__logger.error(f"###FAILED meta_insert = {meta_insert}, vals = {vals}")
-        self.__db_write_lock.release()
+        with self.__db_write_lock:
+            self.__db.execute(folder_insert, (dir,))
+            self.__db.execute(folder_update, (dir,))
+            if file_id is None:
+                self.__db.execute(file_insert, (dir, base, extension.lstrip("."), mod_tm))
+            else:
+                self.__db.execute(file_update, (dir, base, extension.lstrip("."), mod_tm, file_id))
+            try:
+                self.__db.execute(meta_insert, vals)
+            except sqlite3.Error:
+                self.__logger.exception("Could not save metadata for %s", file)
 
     def __update_folder_info(self, folder_collection):
         update_data = []
         sql = "UPDATE folder SET last_modified = ?, missing = 0 WHERE name = ?"
         for folder, modtime in folder_collection:
             update_data.append((modtime, folder))
-        self.__db_write_lock.acquire()
-        self.__db.executemany(sql, update_data)
-        self.__db_write_lock.release()
+        with self.__db_write_lock:
+            self.__db.executemany(sql, update_data)
 
     def __get_meta_sql_from_dict(self, dict):
         columns = ', '.join(dict.keys())
         ques = ', '.join('?' * len(dict.keys()))
         return 'INSERT OR REPLACE INTO meta(file_id, {0}) VALUES((SELECT file_id from all_data where fname = ?), {1})'.format(columns, ques)  # noqa: E501
 
-    def __count_missing_files_and_folders(self):
-        """Count how many files and folders would be purged - for change detection"""
-        count = 0
-        
-        # Count folders in the db that are no longer on disk
-        for row in self.__db.execute('SELECT folder_id, name from folder'):
-            if not os.path.exists(row['name']):
-                count += 1
+    def __find_missing_files_and_folders(self):
+        folders = {
+            row['name']: row['folder_id']
+            for row in self.__db.execute('SELECT folder_id, name FROM folder')
+            if not os.path.exists(row['name'])
+        }
+        files = []
+        affected = len(folders)
+        for row in self.__db.execute('SELECT file_id, fname, folder_name FROM all_data'):
+            if row['folder_name'] in folders:
+                affected += 1
+            elif not os.path.exists(row['fname']):
+                files.append((row['file_id'],))
+                affected += 1
+        return [(folder_id,) for folder_id in folders.values()], files, affected
 
-        # Count files in the db that are no longer on disk
-        for row in self.__db.execute('SELECT file_id, fname from all_data'):
-            if not os.path.exists(row['fname']):
-                count += 1
-                
-        return count
-
-    def __purge_missing_files_and_folders(self):
-        # Find folders in the db that are no longer on disk
-        folder_id_list = []
-        for row in self.__db.execute('SELECT folder_id, name from folder'):
-            if not os.path.exists(row['name']):
-                folder_id_list.append([row['folder_id']])
-
+    def __purge_missing_files_and_folders(self, folder_id_list, file_id_list):
         # Flag or delete any non-existent folders from the db. Note, deleting will automatically
         # remove orphaned records from the 'file' and 'meta' tables
         if len(folder_id_list):
-            self.__db_write_lock.acquire()
-            if self.__purge_files:
-                self.__db.executemany('DELETE FROM folder WHERE folder_id = ?', folder_id_list)
-            else:
-                self.__db.executemany('UPDATE folder SET missing = 1 WHERE folder_id = ?', folder_id_list)
-            self.__db_write_lock.release()
-
-        # Find files in the db that are no longer on disk
-        # Always check and remove missing files to keep database clean
-        file_id_list = []
-        for row in self.__db.execute('SELECT file_id, fname from all_data'):
-            if not os.path.exists(row['fname']):
-                file_id_list.append([row['file_id']])
+            with self.__db_write_lock:
+                if self.__purge_files:
+                    self.__db.executemany('DELETE FROM folder WHERE folder_id = ?', folder_id_list)
+                else:
+                    self.__db.executemany('UPDATE folder SET missing = 1 WHERE folder_id = ?', folder_id_list)
 
         # Delete any non-existent files from the db. Note, this will automatically
         # remove matching records from the 'meta' table as well.
         if len(file_id_list):
-            self.__db_write_lock.acquire()
-            self.__db.executemany('DELETE FROM file WHERE file_id = ?', file_id_list)
-            self.__db_write_lock.release()
+            with self.__db_write_lock:
+                self.__db.executemany('DELETE FROM file WHERE file_id = ?', file_id_list)
         
         # Reset purge_files flag if it was manually set
         if self.__purge_files:
             self.__purge_files = False
+        return len(folder_id_list), len(file_id_list)
 
     def __get_exif_info(self, file_path_name):
         exifs = get_image_meta.GetImageMeta(file_path_name)

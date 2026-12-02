@@ -85,6 +85,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;heigh
 .share-item .sh-actions{display:flex;gap:6px;flex-wrap:wrap}
 .badge-ok{background:#064e3b;color:var(--ok);padding:1px 7px;border-radius:10px;font-size:0.7rem;font-weight:600}
 .badge-off{background:#450a0a;color:var(--err);padding:1px 7px;border-radius:10px;font-size:0.7rem;font-weight:600}
+.badge-ro{background:#422006;color:#fde68a;padding:1px 7px;border-radius:10px;font-size:0.7rem;font-weight:600}
 .section-title{font-size:0.72rem;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin:16px 0 8px}
 .toggle-row.kb-disabled,.row.kb-disabled{opacity:0.35;pointer-events:none}
 </style>
@@ -186,36 +187,6 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;heigh
       <div class="row">
         <label>Locale <span class="hint">locale</span></label>
         <input type="text" id="m-locale" placeholder="cs_CZ.UTF-8"/>
-      </div>
-    </div>
-  </div>
-
-  <div class="card">
-    <div class="card-header" onclick="toggle(this)">⬆ Upload photos / videos <span class="arrow">▾</span></div>
-    <div class="card-body">
-      <div class="row">
-        <label>Target subfolder <span class="hint">empty = photo folder root</span></label>
-        <input type="text" id="up-subdir" placeholder="e.g. travel/2026"/>
-      </div>
-      <div id="up-dropzone"
-           ondragover="event.preventDefault();this.style.borderColor='var(--accent)'"
-           ondragleave="this.style.borderColor='var(--border)'"
-           ondrop="event.preventDefault();this.style.borderColor='var(--border)';uploadFiles(event.dataTransfer.files)"
-           style="border:2px dashed var(--border);border-radius:8px;padding:24px;text-align:center;margin-bottom:10px;transition:border-color .2s">
-        <p style="color:var(--muted);font-size:0.85rem;margin-bottom:10px">Drop files here</p>
-        <label class="btn btn-primary" style="cursor:pointer" for="up-input">Choose files</label>
-        <input type="file" id="up-input" multiple
-               accept=".jpg,.jpeg,.png,.gif,.bmp,.webp,.tiff,.heic,.heif,.mp4,.mkv,.mov,.avi,.webm,.m4v"
-               style="display:none" onchange="uploadFiles(this.files)"/>
-      </div>
-      <div id="up-list"></div>
-      <div style="margin-top:12px;border-top:1px solid var(--border);padding-top:10px">
-        <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
-          <span style="font-size:0.8rem;font-weight:600;color:var(--text);flex:1">📁 Uploaded files</span>
-          <button class="btn btn-sm" onclick="loadUploaded(_upPath)" style="padding:3px 10px;font-size:0.75rem">🔄 Refresh</button>
-        </div>
-        <div id="up-breadcrumb" style="font-size:0.75rem;color:var(--muted);margin-bottom:6px"></div>
-        <div id="up-browser" style="font-size:0.82rem"></div>
       </div>
     </div>
   </div>
@@ -654,11 +625,9 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;heigh
 <script>
 // ---- Config cache ----
 let CFG = {};
-let _upPath = '';
 
 // ---- Init ----
 loadConfig();
-loadUploaded('');
 
 function loadConfig() {
   fetch('/api/config/parsed').then(r => r.json()).then(cfg => {
@@ -858,7 +827,10 @@ function doRestart() {
 }
 function doRescan() {
   fetch('/api/rescan', {method:'POST'}).then(r=>r.json())
-    .then(d => toast(d.message || d.error, d.ok ? 'ok' : 'err'))
+    .then(d => {
+      toast(d.message || d.error, d.ok ? 'ok' : 'err');
+      if (d.ok) loadLog();
+    })
     .catch(e => toast('Error: '+e, 'err'));
 }
 
@@ -881,9 +853,14 @@ function loadShares() {
       const folders = (s.selected_folders||[]).length;
       const finfo = folders ? `<span style="font-size:0.72rem;color:var(--ok)">${folders} folders selected</span>` : `<span style="font-size:0.72rem;color:var(--muted)">no folders</span>`;
       return `<div class="share-item">
-        <div class="sh-name">${esc(s.id)} ${badge}</div>
+        <div class="sh-name">${esc(s.id)} ${badge} ${folderAccessBadge(s.access)}</div>
         <div class="sh-info">${esc(s.type.toUpperCase())} · ${esc(src)}</div>
         <div class="sh-info">${finfo}</div>
+        <label class="sh-info" style="display:block;margin:6px 0">
+          <input type="checkbox" ${s.mobile_upload ? 'checked' : ''}
+                 onchange="setMobileUpload('${esc(s.id)}', this)"/>
+          Allow mobile photo uploads
+        </label>
         <div class="sh-actions">
           ${s.mounted
             ? `<button class="btn btn-accent btn-sm" onclick="openBrowser('${esc(s.id)}')">📂 Folders</button>
@@ -894,6 +871,33 @@ function loadShares() {
       </div>`;
     }).join('');
   });
+}
+
+function folderAccessBadge(access) {
+  if (access === 'rw') return '<span class="badge-ok" title="Read and write access for PhotoFrame">RW</span>';
+  if (access === 'ro') return '<span class="badge-ro" title="Read-only access for PhotoFrame">RO</span>';
+  if (access === 'none') return '<span class="badge-off" title="PhotoFrame cannot browse this folder">No access</span>';
+  return '';
+}
+
+async function setMobileUpload(id, checkbox) {
+  const enabled = checkbox.checked;
+  checkbox.disabled = true;
+  try {
+    const response = await fetch('/api/shares/' + encodeURIComponent(id) + '/mobile-upload', {
+      method:'POST',
+      headers:{'Content-Type':'application/json','X-PhotoFrame-Upload':'1'},
+      body:JSON.stringify({enabled}),
+    });
+    const result = await response.json();
+    if (!response.ok || !result.ok) throw new Error(result.message || 'Could not save permission');
+    toast(enabled ? 'Mobile uploads enabled' : 'Mobile uploads disabled', 'ok');
+  } catch (error) {
+    checkbox.checked = !enabled;
+    toast(error.message, 'err');
+  } finally {
+    checkbox.disabled = false;
+  }
 }
 
 function toggleShareFields() {
@@ -958,6 +962,7 @@ function closeBrowser() {
 
 function browserLoad(path) {
   browserCurrentPath = path;
+  const shareId = browserShareId;
   const el = document.getElementById('browser-list');
   el.innerHTML = '<div style="padding:16px;text-align:center;color:var(--muted)">⏳ Loading…</div>';
   // Breadcrumb
@@ -971,9 +976,11 @@ function browserLoad(path) {
   }
   document.getElementById('browser-breadcrumb').innerHTML = bc;
 
-  const url = `/api/shares/${encodeURIComponent(browserShareId)}/browse` + (path ? `?path=${encodeURIComponent(path)}` : '');
+  const url = `/api/shares/${encodeURIComponent(shareId)}/browse` + (path ? `?path=${encodeURIComponent(path)}` : '');
   fetch(url).then(r=>r.json()).then(data => {
+    if (browserShareId !== shareId || browserCurrentPath !== path) return;
     if (!data.ok) { el.innerHTML = `<div style="padding:16px;color:var(--err)">${esc(data.message)}</div>`; return; }
+    document.getElementById('browser-breadcrumb').innerHTML = bc + ' ' + folderAccessBadge(data.access);
     const entries = data.entries || [];
     if (!entries.length) { el.innerHTML = '<div style="padding:16px;text-align:center;color:var(--muted)">Empty folder</div>'; return; }
     el.innerHTML = entries.map(e => {
@@ -981,13 +988,18 @@ function browserLoad(path) {
       return `<div style="display:flex;align-items:center;padding:9px 16px;border-bottom:1px solid var(--border);gap:10px">
         <input type="checkbox" id="cb-${esc(e.path)}" ${sel?'checked':''} onchange="browserToggle('${esc(e.path)}',this.checked)" style="width:18px;height:18px;accent-color:var(--accent);flex-shrink:0"/>
         <label for="cb-${esc(e.path)}" style="flex:1;cursor:pointer;font-size:0.9rem">${esc(e.name)}
+          ${folderAccessBadge(e.access)}
           <span style="font-size:0.72rem;color:var(--muted);margin-left:6px">${e.photos?e.photos+'📷':''} ${e.videos?e.videos+'🎬':''}</span>
         </label>
         <button onclick="browserLoad('${esc(e.path)}')" style="background:none;border:none;color:var(--accent);cursor:pointer;font-size:0.85rem;padding:2px 6px" title="Browse subfolders">→</button>
       </div>`;
     }).join('');
     browserUpdateCount();
-  }).catch(e => { el.innerHTML = `<div style="padding:16px;color:var(--err)">Error: ${esc(String(e))}</div>`; });
+  }).catch(e => {
+    if (browserShareId === shareId && browserCurrentPath === path) {
+      el.innerHTML = `<div style="padding:16px;color:var(--err)">Error: ${esc(String(e))}</div>`;
+    }
+  });
 }
 
 function browserToggle(path, checked) {
@@ -1035,6 +1047,10 @@ function showTab(name, btn) {
   if (name==='network') loadNetwork();
   if (name==='schedule') loadSchedule();
 }
+
+setInterval(() => {
+  if (!document.hidden && document.getElementById('tab-system').classList.contains('active')) loadLog();
+}, 5000);
 
 // ---- Schedule ----
 function schedToggle(type) {
@@ -1230,115 +1246,6 @@ function toast(msg, type) {
   el.className = 'show ' + (type||'');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(()=>el.className='', 3500);
-}
-// ---- Upload ----
-function uploadFiles(files) {
-  if (!files || !files.length) return;
-  const subdir = gv('up-subdir').trim();
-  const list = document.getElementById('up-list');
-  Array.from(files).forEach(function(file) {
-    const id = 'uf-' + Date.now() + '-' + Math.random().toString(36).slice(2);
-    const item = document.createElement('div');
-    item.id = id;
-    item.style.cssText = 'padding:7px 10px;margin:4px 0;background:#0d1117;border-radius:6px;font-size:0.8rem';
-    item.innerHTML =
-      '<div style="display:flex;justify-content:space-between;gap:8px">' +
-        '<span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(file.name) + '</span>' +
-        '<span id="' + id + '-st" style="color:var(--muted);white-space:nowrap">⏳</span>' +
-      '</div>' +
-      '<div style="background:var(--border);height:3px;border-radius:2px;margin-top:5px">' +
-        '<div id="' + id + '-bar" style="background:var(--accent);height:3px;width:0%;border-radius:2px;transition:width .3s"></div>' +
-      '</div>';
-    list.prepend(item);
-    const fd = new FormData();
-    fd.append('file', file);
-    if (subdir) fd.append('subdir', subdir);
-    const xhr = new XMLHttpRequest();
-    xhr.upload.onprogress = function(e) {
-      if (e.lengthComputable)
-        document.getElementById(id + '-bar').style.width = Math.round(e.loaded / e.total * 100) + '%';
-    };
-    xhr.onload = function() {
-      try {
-        const r = JSON.parse(xhr.responseText);
-        const f = r.files && r.files[0];
-        const ok = f ? f.ok : r.ok;
-        const msg = f ? f.message : (r.message || '');
-        document.getElementById(id + '-bar').style.cssText =
-          'background:' + (ok ? 'var(--ok)' : 'var(--err)') + ';height:3px;width:100%;border-radius:2px';
-        document.getElementById(id + '-st').textContent = ok ? '✓ ' + msg : '✗ ' + msg;
-        document.getElementById(id + '-st').style.color = ok ? 'var(--ok)' : 'var(--err)';
-        if (ok) loadUploaded(_upPath);
-      } catch(e) {
-        document.getElementById(id + '-st').textContent = '✗ Error';
-        document.getElementById(id + '-st').style.color = 'var(--err)';
-      }
-    };
-    xhr.onerror = function() {
-      document.getElementById(id + '-st').textContent = '✗ Network error';
-      document.getElementById(id + '-st').style.color = 'var(--err)';
-    };
-    xhr.open('POST', '/api/upload');
-    xhr.send(fd);
-  });
-}
-// ---- Upload browser ----
-function loadUploaded(path) {
-  _upPath = path != null ? path : '';
-  const br = document.getElementById('up-browser');
-  const bc = document.getElementById('up-breadcrumb');
-  if (!br) return;
-  br.innerHTML = '<div style="color:var(--muted);font-size:0.8rem">⏳</div>';
-  fetch('/api/upload' + (_upPath ? '?path=' + encodeURIComponent(_upPath) : ''))
-    .then(function(r) { return r.json(); })
-    .then(function(data) {
-      let bcHtml = '<span onclick="loadUploaded(&quot;&quot;)" style="cursor:pointer;color:var(--accent)">root</span>';
-      if (_upPath) {
-        _upPath.split('/').forEach(function(p, i, arr) {
-          const sub = arr.slice(0, i + 1).join('/');
-          bcHtml += ' / <span onclick="loadUploaded(&quot;' + esc(sub) + '&quot;)" style="cursor:pointer;color:var(--accent)">' + esc(p) + '</span>';
-        });
-      }
-      bc.innerHTML = '📁 ' + bcHtml;
-      const entries = data.entries || [];
-      let html = '';
-      if (_upPath) {
-        const parent = _upPath.includes('/') ? _upPath.split('/').slice(0, -1).join('/') : '';
-        html += '<div onclick="loadUploaded(&quot;' + esc(parent) + '&quot;)" style="padding:4px 6px;cursor:pointer;color:var(--accent);border-radius:4px;margin-bottom:2px">⬆ ..</div>';
-      }
-      if (!entries.length) {
-        html += '<div style="color:var(--muted);padding:6px 0;font-size:0.8rem">' + (_upPath ? 'Empty folder' : 'No files') + '</div>';
-      }
-      entries.forEach(function(e) {
-        const ep = esc(_upPath ? _upPath + '/' + e.name : e.name);
-        if (e.type === 'dir') {
-          html += '<div onclick="loadUploaded(&quot;' + ep + '&quot;)" style="display:flex;align-items:center;gap:6px;padding:5px 6px;border-radius:4px;cursor:pointer;margin-bottom:2px;background:rgba(255,255,255,0.03)">' +
-            '<span style="color:var(--accent);flex:1">📁 ' + esc(e.name) + '</span></div>';
-        } else {
-          const sz = e.size < 1048576 ? Math.round(e.size / 1024) + ' KB' : (e.size / 1048576).toFixed(1) + ' MB';
-          html += '<div style="display:flex;align-items:center;gap:6px;padding:5px 6px;border-radius:4px;margin-bottom:2px;background:rgba(255,255,255,0.03)">' +
-            '<span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">🖼️ ' + esc(e.name) + '</span>' +
-            '<span style="color:var(--muted);font-size:0.75rem;flex-shrink:0">' + sz + '</span>' +
-            '<button onclick="deleteUploaded(&quot;' + ep + '&quot;,this)" style="background:var(--err);color:#fff;border:none;border-radius:4px;padding:2px 8px;font-size:0.75rem;cursor:pointer;flex-shrink:0;line-height:1.4">✕</button>' +
-            '</div>';
-        }
-      });
-      br.innerHTML = html;
-    })
-    .catch(function() {
-      br.innerHTML = '<div style="color:var(--err);font-size:0.8rem">Load error</div>';
-    });
-}
-function deleteUploaded(path, btn) {
-  if (!confirm('Delete file?\n' + path)) return;
-  btn.disabled = true; btn.textContent = '…';
-  fetch('/api/upload?path=' + encodeURIComponent(path), {method: 'DELETE'})
-    .then(function(r) { return r.json(); })
-    .then(function(d) {
-      if (d.ok) { toast('Deleted', 'ok'); loadUploaded(_upPath); }
-      else { btn.disabled = false; btn.textContent = '✕'; toast('Error: ' + (d.error || ''), 'err'); }
-    })
-    .catch(function() { btn.disabled = false; btn.textContent = '✕'; toast('Network error', 'err'); });
 }
 </script>
 </body>

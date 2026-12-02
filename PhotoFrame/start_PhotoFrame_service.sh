@@ -2,11 +2,18 @@
 # PhotoFrame start script – called by labwc autostart
 # Waits for Wayland socket, re-mounts configured network shares, then starts PhotoFrame.
 
-LOG_DIR="/home/pi/PhotoFrame/PhotoFrame_logs"
-mkdir -p "$LOG_DIR"
-LOG_FILE="$LOG_DIR/PhotoFrame_$(date +%Y%m%d_%H%M%S).log"
+INSTALL_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)" || exit 1
+VENV_DIR="$INSTALL_DIR/venv_PhotoFrame"
+LOG_DIR="$INSTALL_DIR/PhotoFrame_logs"
+LOG_POLICY="$INSTALL_DIR/src/log_policy.py"
+if [ ! -r "$LOG_POLICY" ]; then
+    printf 'PhotoFrame log policy is missing: %s\n' "$LOG_POLICY" >&2
+    exit 1
+fi
+exec > >(/usr/bin/python3 "$LOG_POLICY" "$LOG_DIR/PhotoFrame-service.log" --migrate-service-logs) 2>&1
+printf '[%s] Starting PhotoFrame service\n' "$(date '+%Y-%m-%d %H:%M:%S')"
 
-export HOME=/home/pi
+export PYTHONUNBUFFERED=1
 # Do NOT override XDG_RUNTIME_DIR – labwc sets it correctly
 export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-0}"
 
@@ -18,9 +25,10 @@ for i in $(seq 1 30); do
 done
 
 # Re-mount configured network shares (skips already-mounted ones)
-SHARES_FILE="/home/pi/PhotoFrame/PhotoFrame_data/config/shares.json"
+SHARES_FILE="$INSTALL_DIR/PhotoFrame_data/config/shares.json"
+CONFIG="$INSTALL_DIR/PhotoFrame_data/config/configuration.yaml"
 if [ -f "$SHARES_FILE" ]; then
-    /home/pi/PhotoFrame/venv_PhotoFrame/bin/python3 - "$SHARES_FILE" >> "$LOG_FILE" 2>&1 <<'PYEOF'
+    "$VENV_DIR/bin/python3" - "$SHARES_FILE" <<'PYEOF'
 import json, subprocess, os, tempfile, sys
 shares_file = sys.argv[1]
 try:
@@ -63,22 +71,36 @@ for s in shares:
 PYEOF
 fi
 
+# Restore links from the saved selection before the slideshow opens its cache.
+if [ -f "$SHARES_FILE" ] && [ -f "$CONFIG" ]; then
+    "$VENV_DIR/bin/python3" - "$SHARES_FILE" "$CONFIG" <<'PYEOF'
+import sys
+import yaml
+from PhotoFrame.interface_http import ShareManager
+
+shares_file, config_file = sys.argv[1:]
+with open(config_file) as file:
+    config = yaml.safe_load(file)
+picture_dir = config['model'].get('pic_dir', '~/PhotoFrame/Pictures')
+ShareManager(shares_file, pic_dir=picture_dir, config_file=config_file).restore_mounted_folders()
+PYEOF
+fi
+
 # Start PulseAudio if available
 if command -v pulseaudio >/dev/null 2>&1; then
     pulseaudio --check 2>/dev/null || pulseaudio --start --exit-idle-time=-1 2>/dev/null || true
 fi
 
 # Refresh no_pictures.jpg with current system info (IP, hostname, model, RAM)
-GENNOPIC="/home/pi/PhotoFrame/gen_nopic.py"
+GENNOPIC="$INSTALL_DIR/src/gen_nopic.py"
 if [ -f "$GENNOPIC" ]; then
-    /home/pi/PhotoFrame/venv_PhotoFrame/bin/python3 "$GENNOPIC" >> "$LOG_FILE" 2>&1 || true
+    "$VENV_DIR/bin/python3" "$GENNOPIC" || true
 fi
 
 # Activate venv and start PhotoFrame
-source /home/pi/PhotoFrame/venv_PhotoFrame/bin/activate
-CONFIG="/home/pi/PhotoFrame/PhotoFrame_data/config/configuration.yaml"
+source "$VENV_DIR/bin/activate"
 if [ -f "$CONFIG" ]; then
-    exec PhotoFrame "$CONFIG" >> "$LOG_FILE" 2>&1
+    exec PhotoFrame "$CONFIG"
 else
-    exec PhotoFrame >> "$LOG_FILE" 2>&1
+    exec PhotoFrame
 fi

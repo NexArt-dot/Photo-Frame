@@ -1,5 +1,4 @@
 import logging
-from logging.handlers import RotatingFileHandler
 import argparse
 import os
 import locale
@@ -7,6 +6,7 @@ import sys
 from shutil import copytree
 
 from PhotoFrame import model, viewer_display, controller, __version__
+from PhotoFrame.log_policy import BoundedFileHandler
 
 PHOTOFRAME_DATA_DIR = 'PhotoFrame_data'
 
@@ -75,10 +75,8 @@ def check_packages(packages):
 
 def main():
     _log_dir = os.path.expanduser('~/PhotoFrame/PhotoFrame_logs')
-    os.makedirs(_log_dir, exist_ok=True)
     _log_file = os.path.join(_log_dir, 'PhotoFrame.log')
-    _handler = RotatingFileHandler(_log_file, maxBytes=5 * 1024 * 1024, backupCount=3, encoding='utf-8')
-    _handler.setFormatter(logging.Formatter('%(asctime)s - %(name)s - %(levelname)s - %(message)s'))
+    _handler = BoundedFileHandler(_log_file)
     logging.basicConfig(handlers=[_handler], level=logging.INFO)
     logger = logging.getLogger("start.py")
     logger.info('starting %s', sys.argv)

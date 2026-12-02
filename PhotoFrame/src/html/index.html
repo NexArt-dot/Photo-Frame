@@ -51,18 +51,28 @@ input[type=number]{width:70px;background:#111827;border:1px solid var(--border);
 .folder-nav{color:var(--text);font-size:0.9rem;text-align:left;flex:1}
 .folder-go{color:var(--accent);font-size:0.85rem;padding:2px 6px}
 .folder-meta{font-size:0.72rem;color:var(--muted);margin-left:6px}
+#playlist-search{width:100%;margin:8px 0;background:#111827;border:1px solid var(--border);border-radius:6px;color:var(--text);padding:8px;font-size:0.9rem}
+#playlist-status{font-size:0.78rem;color:var(--muted);margin:4px 0 8px}
+#playlist-list{max-height:38vh;overflow-y:auto;border-top:1px solid var(--border)}
+.playlist-item{display:block;width:100%;text-align:left;background:transparent;color:var(--text);border:0;border-bottom:1px solid var(--border);padding:9px 8px;cursor:pointer}
+.playlist-item:hover{background:#273449}
+.playlist-item.current{background:#1e3a5f;border-left:3px solid var(--accent)}
+.playlist-name{display:block;font-size:0.85rem;overflow-wrap:anywhere}
+.playlist-path{display:block;color:var(--muted);font-size:0.72rem;margin-top:3px;overflow-wrap:anywhere}
+.playlist-empty{padding:14px 8px;color:var(--muted);font-size:0.85rem}
 </style>
 </head>
 <body>
 <header>
   <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
   <h1>PhotoFrame</h1>
+  <a href="/upload.html">Upload photos</a>
   <a href="/admin.html">Admin →</a>
 </header>
 
 <main>
   <div class="preview">
-    <img id="preview-img" src="/current_image" alt="current photo"
+    <img id="preview-img" alt="current photo"
          onerror="this.style.display='none'" style="display:block"/>
   </div>
   <div id="fname"></div>
@@ -72,6 +82,17 @@ input[type=number]{width:70px;background:#111827;border:1px solid var(--border);
     <button class="btn btn-primary" id="pause-btn" onclick="togglePause()" title="Pause / Play">⏸</button>
     <button class="btn btn-secondary" onclick="doNext()" title="Next">▶</button>
   </div>
+
+  <section class="card">
+    <div class="row">
+      <strong>Now playing · Playlist</strong>
+      <button class="btn btn-secondary btn-sm" onclick="refreshPlaylist()">↻</button>
+    </div>
+    <input id="playlist-search" type="search" placeholder="Search playlist…" oninput="filterPlaylist()"/>
+    <div id="playlist-status">Loading playlist…</div>
+    <div id="playlist-list" aria-label="Playback playlist"></div>
+    <button id="playlist-more" class="btn btn-secondary btn-sm" hidden onclick="showMorePlaylist()">Load more</button>
+  </section>
 
   <div class="card">
     <div class="row" style="flex-direction:column;align-items:flex-start">
@@ -123,6 +144,7 @@ input[type=number]{width:70px;background:#111827;border:1px solid var(--border);
       <span id="folder-current" class="modal-current"></span>
       <button class="btn btn-secondary btn-sm" onclick="applyBrowsedFolder()">Apply</button>
       <button class="btn btn-primary btn-sm" onclick="playBrowsedFolder()">▶ Play now</button>
+      <button id="go-to-folder" class="btn btn-secondary btn-sm" onclick="goToBrowsedFolder()">Start here · Entire library</button>
     </div>
   </div>
 </div>
@@ -130,13 +152,127 @@ input[type=number]{width:70px;background:#111827;border:1px solid var(--border);
 <script>
 let _state = {};
 let _folderPath = '';
+let _playlistItems = [];
+let _currentPlaylistIndex = null;
+let _playlistRevision = '';
+let _playlistLimit = 150;
+let _playlistBusy = false;
+let _stateBusy = false;
+let _previewPath = '';
 
 async function refresh() {
+  if (_stateBusy) return;
+  _stateBusy = true;
   try {
     const r = await fetch('/?all');
     _state = await r.json();
     applyState(_state);
-  } catch(e) {}
+    updatePreview(_state.current_path);
+  } catch(e) {} finally {
+    _stateBusy = false;
+  }
+}
+
+async function refreshPlaylist() {
+  if (_playlistBusy) return;
+  _playlistBusy = true;
+  try {
+    const r = await fetch('/api/playlist?revision=' + encodeURIComponent(_playlistRevision));
+    if (!r.ok) throw new Error('Could not load playlist');
+    const data = await r.json();
+    _currentPlaylistIndex = data.current_index;
+    _playlistRevision = data.revision || '';
+    if (Array.isArray(data.items)) {
+      _playlistItems = data.items;
+      _playlistLimit = 150;
+      renderPlaylist();
+    }
+    updatePlaylistHighlight();
+    updatePlaylistStatus();
+  } catch (e) {
+    document.getElementById('playlist-status').textContent = 'Playlist unavailable: ' + e.message;
+  } finally {
+    _playlistBusy = false;
+  }
+}
+
+function renderPlaylist() {
+  const list = document.getElementById('playlist-list');
+  const query = document.getElementById('playlist-search').value.trim().toLowerCase();
+  const items = query ? _playlistItems.filter(item => `${item.name} ${item.path}`.toLowerCase().includes(query)) : _playlistItems;
+  document.getElementById('playlist-more').hidden = items.length <= _playlistLimit;
+  list.textContent = '';
+  if (!items.length) {
+    const empty = document.createElement('div');
+    empty.className = 'playlist-empty';
+    empty.textContent = query ? 'No matching files.' : 'No files in the current playback selection.';
+    list.appendChild(empty);
+    return;
+  }
+  const fragment = document.createDocumentFragment();
+  for (const item of items.slice(0, _playlistLimit)) {
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = 'playlist-item';
+    row.dataset.index = item.index;
+    row.addEventListener('click', () => selectPlaylistItem(item.index));
+    const name = document.createElement('span');
+    name.className = 'playlist-name';
+    name.textContent = `${item.index + 1}. ${item.name}`;
+    const path = document.createElement('span');
+    path.className = 'playlist-path';
+    path.textContent = item.path;
+    row.append(name, path);
+    fragment.appendChild(row);
+  }
+  list.appendChild(fragment);
+  updatePlaylistHighlight();
+}
+
+function updatePlaylistHighlight() {
+  document.querySelectorAll('.playlist-item').forEach(row => {
+    row.classList.toggle('current', Number(row.dataset.index) === _currentPlaylistIndex);
+  });
+}
+
+function updatePlaylistStatus() {
+  const status = document.getElementById('playlist-status');
+  if (!_playlistItems.length) {
+    status.textContent = 'No files in the current playback selection.';
+    return;
+  }
+  const current = Number.isInteger(_currentPlaylistIndex) ? _currentPlaylistIndex + 1 : '—';
+  status.textContent = `${_playlistItems.length} items · currently playing ${current} of ${_playlistItems.length}`;
+}
+
+function filterPlaylist() {
+  _playlistLimit = 150;
+  renderPlaylist();
+}
+
+function showMorePlaylist() {
+  _playlistLimit += 150;
+  renderPlaylist();
+}
+
+async function selectPlaylistItem(index) {
+  const status = document.getElementById('playlist-status');
+  status.textContent = `Jumping to item ${index + 1}…`;
+  try {
+    const r = await fetch('/api/playlist/select', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({index, revision:_playlistRevision || null})
+    });
+    const result = await r.json();
+    if (!r.ok || !result.ok) throw new Error(result.message || 'Could not select item');
+    _currentPlaylistIndex = index;
+    updatePlaylistHighlight();
+    updatePlaylistStatus();
+    setTimeout(refreshPreview, 800);
+  } catch (e) {
+    status.textContent = 'Could not jump to item: ' + e.message;
+  }
 }
 
 function asBool(v) {
@@ -169,15 +305,26 @@ function togglePause() {
 }
 
 function doNext() {
-  fetch('/?next={}').then(() => setTimeout(refreshPreview, 1000));
+  fetch('/?next={}').then(() => setTimeout(() => {
+    refreshPreview();
+    refreshPlaylist();
+  }, 1000));
 }
 
 function doBack() {
-  fetch('/?back={}').then(() => setTimeout(refreshPreview, 1000));
+  fetch('/?back={}').then(() => setTimeout(() => {
+    refreshPreview();
+    refreshPlaylist();
+  }, 1000));
 }
 
 function setDisplay(on) { fetch('/?display_is_on=' + on); }
-function setBrightness(v) { fetch('/?brightness=' + parseFloat(v).toFixed(2)); }
+let _brightnessTimer;
+function setBrightness(v) {
+  clearTimeout(_brightnessTimer);
+  const brightness = parseFloat(v).toFixed(2);
+  _brightnessTimer = setTimeout(() => fetch('/?brightness=' + brightness), 250);
+}
 function setDelay(v) { fetch('/?time_delay=' + v); }
 function setFade(v) { fetch('/?fade_time=' + v); }
 
@@ -364,15 +511,23 @@ function playBrowsedFolder() {
   setPlaybackFolder(_folderPath, true);
 }
 
-function setPlaybackFolder(path, playNow = true) {
+function goToBrowsedFolder() {
+  setPlaybackFolder(_folderPath, true, true);
+}
+
+function setPlaybackFolder(path, playNow = true, continueLibrary = false) {
   const normalized = (path || '').trim().replace(/^\/+|\/+$/g, '');
-  _state.subdirectory = normalized;
-  applyState(_state);
+  const goTo = document.getElementById('go-to-folder');
+  const folderCurrent = document.getElementById('folder-current');
+  if (continueLibrary) {
+    goTo.disabled = true;
+    folderCurrent.textContent = 'Finding the start of this folder…';
+  }
   setFolderStatus('Switching playback...', null);
   fetch('/api/playback-folder', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({path: normalized, play_now: playNow})
+    body: JSON.stringify({path: normalized, play_now: playNow, continue_library: continueLibrary})
   })
     .then(r => r.json().then(d => ({ok: r.ok && d.ok, data: d})))
     .then(({ok, data}) => {
@@ -381,33 +536,49 @@ function setPlaybackFolder(path, playNow = true) {
       applyState(_state);
       closeFolderBrowser();
       setFolderStatus(
-        playNow
+        continueLibrary
+          ? `Continuing through the entire library from ${normalized || 'the beginning'}`
+          : playNow
           ? `Playback switched to ${_state.subdirectory || 'entire library'}`
           : `Selected folder set: ${_state.subdirectory || 'entire library'}`,
         true
       );
       if (playNow) setTimeout(refreshPreview, 800);
+      if (continueLibrary) refreshPlaylist();
       setTimeout(refresh, 1200);
     })
     .catch(e => {
       setFolderStatus('Error: ' + e.message, false);
+      if (continueLibrary) folderCurrent.textContent = e.message;
+    })
+    .finally(() => {
+      if (continueLibrary) goTo.disabled = false;
     });
 }
 
 function refreshPreview() {
+  refresh();
+}
+
+function updatePreview(path) {
   const img = document.getElementById('preview-img');
-  img.src = '/current_image?' + Date.now();
+  if (!path || (path === _previewPath && img.style.display !== 'none')) return;
+  _previewPath = path;
+  img.src = '/preview?' + Date.now();
   img.style.display = 'block';
-  fetch('/?all').then(r => r.json()).then(d => {
-    const path = d.current_path || '';
-    const parts = path.split('/');
-    document.getElementById('fname').textContent = parts[parts.length - 1] || '';
-  }).catch(() => {});
+  document.getElementById('fname').textContent = path.split('/').pop();
 }
 
 refresh();
-setInterval(refresh, 12000);
-setInterval(refreshPreview, 20000);
+refreshPlaylist();
+setInterval(() => { if (!document.hidden) refresh(); }, 6000);
+setInterval(() => { if (!document.hidden) refreshPlaylist(); }, 12000);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) {
+    refresh();
+    refreshPlaylist();
+  }
+});
 </script>
 </body>
 </html>
