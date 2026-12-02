@@ -368,16 +368,19 @@ class Model:
         self.__just_reloaded = False
 
     def set_next_file_to_previous_file(self):
-        self.__file_index = (self.__file_index - 2) % self.__number_of_files  # TODO deleting last image results in ZeroDivisionError # noqa: E501
+        self.__refresh_cached_playlist()
+        if self.__number_of_files:
+            self.__file_index = (self.__file_index - 2) % self.__number_of_files
+
+    def __refresh_cached_playlist(self):
+        if self.__image_cache.has_cache_changed():
+            self.__image_cache.reset_cache_changed_flag()
+            if not self.__reload_files:
+                self.__get_files(preserve_position=True)
 
     def get_next_file(self):
         missing_images = 0
-
-        # Check if image cache has been updated with new files
-        if self.__image_cache.has_cache_changed():
-            self.__logger.info("Image cache updated with new files - reloading file list")
-            self.__reload_files = True
-            self.__image_cache.reset_cache_changed_flag()
+        self.__refresh_cached_playlist()
 
         # loop until we acquire a valid image set
         while True:
@@ -469,6 +472,7 @@ class Model:
         self.__playlist_positions = {}
 
     def get_playlist(self, revision=None):
+        self.__refresh_cached_playlist()
         if self.__reload_files:
             self.__get_files()
         if self.__playlist_items is None:
@@ -511,6 +515,7 @@ class Model:
         self.__playlist_positions = positions
 
     def select_file(self, index, revision=None):
+        self.__refresh_cached_playlist()
         if self.__reload_files:
             self.__get_files()
         if revision is not None and revision != self.__playlist_revision:
@@ -572,9 +577,10 @@ class Model:
                 self.__invalidate_playlist()
                 break
 
-    def __get_files(self):
+    def __get_files(self, *, preserve_position=False):
         picture_dir = os.path.join(self.__pic_dir, self.subdirectory) if self.subdirectory else self.__pic_dir
-        self.__set_file_list(self.__query_files(picture_dir, self.__where_clauses.values()))
+        file_list = self.__query_files(picture_dir, self.__where_clauses.values())
+        self.__set_file_list(file_list, preserve_position=preserve_position)
 
     def __query_files(self, picture_dir, filters):
         path = picture_dir.rstrip(os.sep).replace("'", "''")
@@ -603,14 +609,33 @@ class Model:
 
         return self.__image_cache.query_cache(where_clause, sort_clause)
 
-    def __set_file_list(self, file_list):
+    def __set_file_list(self, file_list, *, preserve_position=False):
+        next_index = self.__resume_index(file_list) if preserve_position else 0
         self.__file_list = file_list
         self.__invalidate_playlist()
         self.__number_of_files = len(file_list)
-        self.__file_index = 0
-        self.__num_run_through = 0
+        self.__file_index = next_index
         self.__reload_files = False
-        self.__just_reloaded = True  # Set flag to indicate reload happened
+        if not preserve_position:
+            self.__num_run_through = 0
+            self.__just_reloaded = True
+
+    def __resume_index(self, file_list):
+        positions = {}
+        for index, file_set in enumerate(file_list):
+            for file_id in file_set:
+                positions.setdefault(file_id, index)
+        for pic in self.__current_pics:
+            if pic is not None and pic.file_id in positions:
+                return positions[pic.file_id] + 1
+        # If the displayed photo was deleted, continue at the next surviving
+        # item from the old playlist, including when playback was about to wrap.
+        index = self.__file_index
+        for file_set in self.__file_list[index:] + self.__file_list[:index]:
+            for file_id in file_set:
+                if file_id in positions:
+                    return positions[file_id]
+        return 0
 
     def __generate_random_string(self, length):
         random_bytes = os.urandom(length // 2)

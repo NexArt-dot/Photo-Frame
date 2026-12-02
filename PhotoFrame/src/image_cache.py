@@ -166,15 +166,14 @@ class ImageCache:
                         missing_folders, missing_files
                     )
 
-        # Update cache change tracking if any modifications were made
+        with self.__db_write_lock:
+            self.__db.commit()
+        # Publish playlist changes after the writes are committed.
         if changes_made:
             self.__last_update_time = time.time()
             self.__cache_changed = True
             self.__logger.debug('Cache updated: %d files added, changes detected', files_processed)
 
-        # Commit the current set of changes
-        with self.__db_write_lock:
-            self.__db.commit()
         return {
             'candidates': candidates,
             'files_processed': files_processed,

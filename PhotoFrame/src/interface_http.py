@@ -1675,8 +1675,6 @@ class RequestHandler(BaseHTTPRequestHandler):
                         'folders removed=%(folders_removed)d, files removed separately=%(files_removed)d, '
                         'missing-file cleanup=%(purge_status)s', stats
                     )
-                ctrl.subdirectory = ctrl.subdirectory
-                ctrl.next()
             except Exception:
                 if logging.getLogger().level < logging.CRITICAL:
                     logger.exception('Photo rescan failed after %.1f seconds', time.monotonic() - started)
